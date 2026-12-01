@@ -1,4 +1,4 @@
-import { LayoutGrid, Inbox, FileCheck2, MessageSquareWarning, Wrench, CalendarClock, MessagesSquare } from 'lucide-react';
+import { LayoutGrid, Inbox, FileCheck2, MessageSquareWarning, Wrench, CalendarClock, MessagesSquare, Bell } from 'lucide-react';
 import AppLayout from './AppLayout';
 
 const links = [
@@ -9,6 +9,7 @@ const links = [
   { to: '/staff/maintenance', label: 'Maintenance', icon: Wrench },
   { to: '/staff/availability', label: 'Availability', icon: CalendarClock },
   { to: '/staff/unihelp', label: 'UniHelp', icon: MessagesSquare },
+  { to: '/staff/notifications', label: 'Notifications', icon: Bell },
 ];
 
 export default () => <AppLayout links={links} />;

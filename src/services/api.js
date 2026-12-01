@@ -59,6 +59,17 @@ export const api = {
     return res.json();
   },
 
+  // Staff assignments for admin request management
+  async getStaff() {
+    const res = await fetch(`${API_URL}/admin/users`, { headers: getHeaders() });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || 'Failed to load staff accounts');
+    }
+    const data = await res.json();
+    return (data.users || []).filter((account) => account.role === 'staff');
+  },
+
   // Service Requests
   async getRequests(user) {
     const endpoint = user?.role === 'student'
@@ -75,10 +86,15 @@ export const api = {
   },
 
   async createRequest(data) {
+    const body = new FormData();
+    Object.entries(data).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') body.append(key, value);
+    });
+    const token = localStorage.getItem('us_token');
     const res = await fetch(`${API_URL}/requests`, {
       method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify(data),
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body,
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
@@ -89,6 +105,17 @@ export const api = {
     return res.json();
   },
 
+  async downloadRequestAttachment(id) {
+    const token = localStorage.getItem('us_token');
+    const res = await fetch(`${API_URL}/requests/${encodeURIComponent(id)}/attachment`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || 'Failed to download attachment');
+    }
+    return res.blob();
+  },
   async updateRequest(id, payload) {
     const res = await fetch(`${API_URL}/requests/${id}`, {
       method: 'PATCH',

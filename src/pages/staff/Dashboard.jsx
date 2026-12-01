@@ -7,7 +7,7 @@ import RequestDetail from '../../components/RequestDetail';
 import { DEPARTMENTS } from '../../data/bmsce';
 
 export default function StaffDashboard() {
-  const { user, requests } = useApp();
+  const { user, requests, requestsLoading, requestsError } = useApp();
   const [open, setOpen] = useState(null);
   const dept = DEPARTMENTS.find((d) => d.id === user.dept);
   const mine = requests.filter((r) => r.dept === user.dept);
@@ -44,13 +44,14 @@ export default function StaffDashboard() {
         <Stat num={done.length} label="Resolved" />
       </div>
 
+      {requestsError && <p className="small" role="alert" style={{ color: 'var(--bad, #b91c1c)', marginTop: 12 }}>{requestsError}</p>}
       <div className="section">
         <div className="row between">
           <h2>Needs your attention <span className="faint mono">({pending.length})</span></h2>
           <Link className="link small" to="/staff/requests">View all requests</Link>
         </div>
         <Card flush className="list">
-          {pending.length === 0 ? (
+          {requestsLoading ? <Empty text="Loading requests..." /> : pending.length === 0 ? (
             <Empty text="Nothing waiting in queue right now. Great job!" />
           ) : (
             pending.map((r) => (

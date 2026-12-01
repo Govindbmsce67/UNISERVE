@@ -19,7 +19,24 @@ export default function Services() {
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
-  const switchType = (t) => { setParams({ type: t }); setItem(''); setErrors({}); };
+  const switchType = (t) => { setParams({ type: t }); setItem(''); setDetails(''); setLocation(LOCATIONS[0]); setFile(null); setErrors({}); };
+  const handleFileChange = (event) => {
+    const nextFile = event.target.files?.[0] || null;
+    if (!nextFile) { setFile(null); return; }
+    const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+    if (!allowedTypes.includes(nextFile.type)) {
+      setFile(null);
+      setErrors((current) => ({ ...current, file: 'Choose a PDF, JPG or PNG file.' }));
+      return;
+    }
+    if (nextFile.size > 5 * 1024 * 1024) {
+      setFile(null);
+      setErrors((current) => ({ ...current, file: 'The file must be 5 MB or smaller.' }));
+      return;
+    }
+    setFile(nextFile);
+    setErrors((current) => ({ ...current, file: '' }));
+  };
   const selected = group.items.find((i) => i.id === item);
   const dept = selected && DEPARTMENTS.find((d) => d.id === selected.dept);
 
@@ -33,7 +50,7 @@ export default function Services() {
     if (Object.keys(er).length) return setErrors(er);
     setSubmitting(true);
     try {
-      const r = await createRequest({ type, item, details: details.trim(), location: type === 'maintenance' ? location : undefined });
+      const r = await createRequest({ type, item, details: details.trim(), location: type === 'maintenance' ? location : undefined, file });
       say(`${r.id} submitted`);
       nav('/student/requests');
     } catch (err) {
@@ -56,16 +73,17 @@ export default function Services() {
       <Card>
         <form className="stack" onSubmit={submit} noValidate>
           <Field label="What do you need?" error={errors.item}>
-            <select className={`select ${errors.item ? 'invalid' : ''}`} value={item} onChange={(e) => setItem(e.target.value)}>
+            <select className={`select ${errors.item ? 'invalid' : ''}`} value={item} onChange={(e) => { setItem(e.target.value); setFile(null); setErrors((current) => ({ ...current, file: '' })); }}>
               <option value="">Select…</option>
               {group.items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
             </select>
           </Field>
 
           {selected && (
-            <p className="small muted">
-              Goes to <strong>{dept?.name}</strong>. Usual turnaround: {selected.days} working days.
-            </p>
+            <div className="small muted">
+              <p>Goes to <strong>{dept?.name}</strong>. Usual turnaround: {selected.days} working days.</p>
+              <p style={{ marginTop: 4 }}><strong>Documents:</strong> {type === 'document' ? 'Attach the document to be verified or processed.' : type === 'service' ? 'No document is required; a supporting file is optional.' : 'No document is required for this request type.'}</p>
+            </div>
           )}
 
           {type === 'maintenance' && (
@@ -81,12 +99,13 @@ export default function Services() {
           </Field>
 
           {(type === 'document' || type === 'service') && (
-            <Field label={type === 'document' ? 'Document' : 'Supporting file (optional)'} error={errors.file}>
+            <Field label={type === 'document' ? 'Required document' : 'Supporting file (optional)'} error={errors.file}>
               <label className="btn" style={{ justifyContent: 'flex-start' }}>
                 <Upload size={15} /> {file ? file.name : 'Choose file'}
-                <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setFile(e.target.files[0] || null)} />
+                <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png" onChange={handleFileChange} />
               </label>
-              <span className="small faint">PDF, JPG or PNG. Upload is simulated until the backend is connected.</span>
+              <span className="small faint">PDF, JPG or PNG, up to 5 MB. Files are stored on the UniServe server.</span>
+              {!localStorage.getItem('us_token') && <span className="small" role="status">Offline demo mode cannot store files. Sign in through the backend to upload.</span>}
             </Field>
           )}
 

@@ -11,7 +11,7 @@ export const isOverdue = (r) => {
 };
 
 export default function AdminDashboard() {
-  const { requests, users } = useApp();
+  const { requests, requestsLoading, requestsError, users } = useApp();
   const open = requests.filter((r) => !['Resolved', 'Rejected'].includes(r.status));
   const overdue = requests.filter(isOverdue);
   const resolved = requests.filter((r) => r.status === 'Resolved');
@@ -40,6 +40,8 @@ export default function AdminDashboard() {
         </div>
       </div>
 
+      {requestsError && <p className="small" role="alert" style={{ color: 'var(--bad, #b91c1c)', marginTop: 12 }}>{requestsError}</p>}
+      {requestsLoading && <p className="small faint" style={{ marginTop: 12 }}>Loading current request data...</p>}
       <div className="grid c4 keep2">
         <Stat num={requests.length} label="Total requests" />
         <Stat num={open.length} label="Open in queue" />

@@ -24,7 +24,9 @@ const normalizeRequest = (r) => ({
   studentName: r.studentName || (typeof r.studentId === 'object' && r.studentId !== null ? r.studentId.name : '') || '',
   usn: r.usn || (typeof r.studentId === 'object' && r.studentId !== null ? r.studentId.usn : '') || '',
   assignee: typeof r.assignee === 'object' && r.assignee !== null ? r.assignee.name : r.assignee ?? null,
+  assigneeId: typeof r.assignee === 'object' && r.assignee !== null ? (r.assignee._id || r.assignee.id) : r.assigneeId || null,
   comments: Array.isArray(r.comments) ? r.comments : [],
+  attachments: Array.isArray(r.attachments) ? r.attachments : [],
   timeline: Array.isArray(r.timeline)
     ? r.timeline.map((t) => ({ ...t, s: t.s || t.status }))
     : [],
@@ -62,10 +64,10 @@ export function AppProvider({ children }) {
   }, []);
 
   // Load requests from backend when authenticated with a JWT token
-  const fetchRequests = useCallback(async (activeUser) => {
+  const fetchRequests = useCallback(async (activeUser, quiet = false) => {
     const targetUser = activeUser || user;
     if (!targetUser || !localStorage.getItem('us_token')) return;
-    setRequestsLoading(true);
+    if (!quiet) setRequestsLoading(true);
     setRequestsError('');
     try {
       const data = await api.getRequests(targetUser);
@@ -76,7 +78,7 @@ export function AppProvider({ children }) {
     } catch (err) {
       setRequestsError(err.message || 'Failed to load requests.');
     } finally {
-      setRequestsLoading(false);
+      if (!quiet) setRequestsLoading(false);
     }
   }, [user]);
 
@@ -94,9 +96,9 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  const fetchNotifications = useCallback(async () => {
+  const fetchNotifications = useCallback(async (quiet = false) => {
     if (!localStorage.getItem('us_token')) return;
-    setNotificationsLoading(true);
+    if (!quiet) setNotificationsLoading(true);
     setNotificationsError('');
     try {
       const data = await api.getNotifications();
@@ -110,16 +112,20 @@ export function AppProvider({ children }) {
     } catch (err) {
       setNotificationsError(err.message || 'Failed to load notifications.');
     } finally {
-      setNotificationsLoading(false);
+      if (!quiet) setNotificationsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (user && localStorage.getItem('us_token')) {
-      fetchRequests(user);
-      fetchPosts();
-      fetchNotifications();
-    }
+    if (!user || !localStorage.getItem('us_token')) return undefined;
+    fetchRequests(user);
+    fetchPosts();
+    fetchNotifications();
+    const refreshInterval = window.setInterval(() => {
+      fetchRequests(user, true);
+      fetchNotifications(true);
+    }, 30000);
+    return () => window.clearInterval(refreshInterval);
   }, [user, fetchRequests, fetchPosts, fetchNotifications]);
 
   const say = useCallback((msg) => {
@@ -187,11 +193,12 @@ export function AppProvider({ children }) {
   };
 
   /* ---------- Requests ---------- */
-  const createRequest = async ({ type, item, details, location }) => {
+  const createRequest = async ({ type, item, details, location, file }) => {
     const svc = SERVICE_TYPES[type]?.items?.find((i) => i.id === item) || { name: 'Service Request', dept: 'academics' };
 
     if (localStorage.getItem('us_token')) {
-      const res = await api.createRequest({ type, item, title: svc.name, dept: svc.dept, details, location });
+
+      const res = await api.createRequest({ type, item, title: svc.name, dept: svc.dept, details, location, file });
       if (!res?.request) throw new Error('The server did not return the created request.');
       const created = normalizeRequest(res.request);
       setRequests((r) => [created, ...r]);
@@ -199,6 +206,7 @@ export function AppProvider({ children }) {
       return created;
     }
 
+    if (file) throw new Error('File uploads require a signed-in backend session. No file was uploaded.');
     const now = new Date().toISOString();
     const req = {
       id: 'UNI-' + (1046 + requests.length), type, item, title: svc.name, dept: svc.dept,
