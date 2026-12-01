@@ -53,6 +53,47 @@ export const api = {
     return res.json();
   },
 
+  async updateStudentProfile(data) {
+    const res = await fetch(`${API_URL}/auth/profile`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Unable to update profile.');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  async createAdminAccount(data) {
+    const res = await fetch(`${API_URL}/admin/users`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Unable to create staff account.');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  async getAdminUsers() {
+    const res = await fetch(`${API_URL}/admin/users`, { headers: getHeaders() });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Unable to load user accounts.');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
   async getMe() {
     const res = await fetch(`${API_URL}/auth/me`, { headers: getHeaders() });
     if (!res.ok) throw new Error('Failed to fetch user session');

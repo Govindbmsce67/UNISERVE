@@ -4,7 +4,6 @@ import ProtectedRoute from './components/ProtectedRoute';
 import StudentLayout from './layouts/StudentLayout';
 import StaffLayout from './layouts/StaffLayout';
 import AdminLayout from './layouts/AdminLayout';
-import DemoSwitcher from './components/DemoSwitcher';
 
 import Login from './pages/auth/Login';
 import Register from './pages/auth/Register';
@@ -69,9 +68,6 @@ export default function App() {
 
           <Route path="*" element={<Home />} />
         </Routes>
-
-        {/* Quick Demo Switcher for fast role preview in reviews/labs */}
-        <DemoSwitcher />
       </BrowserRouter>
     </AppProvider>
   );

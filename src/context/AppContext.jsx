@@ -180,6 +180,63 @@ export function AppProvider({ children }) {
     return { ok: true };
   };
 
+  const updateStudentProfile = async ({ cluster, section }) => {
+    const updatedFields = { cluster: cluster.trim(), section: section.trim() };
+    if (localStorage.getItem('us_token')) {
+      try {
+        const response = await api.updateStudentProfile(updatedFields);
+        if (!response?.user) throw new Error('The server did not return the updated profile.');
+        setUser(response.user);
+        setIsBackendConnected(true);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, error: error.message || 'Unable to update profile.' };
+      }
+    }
+
+    const updatedUser = { ...user, ...updatedFields };
+    setUser(updatedUser);
+    setUsers((current) => current.map((entry) => entry.id === user.id ? { ...entry, ...updatedFields } : entry));
+    return { ok: true };
+  };
+
+  const createAdminAccount = async ({ role, name, email, password, usn, branch, sem, dept, title, cluster, section }) => {
+    const details = {
+      role,
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      password,
+      ...(role === 'student' ? { usn: usn.trim().toUpperCase(), branch, sem: Number(sem) } : {}),
+      ...(role === 'staff' ? { dept, title: title.trim() || 'Staff' } : {}),
+      ...(role === 'admin' ? { title: title.trim() || 'System Administrator' } : {}),
+      cluster: cluster.trim(),
+      section: section.trim(),
+    };
+
+    if (localStorage.getItem('us_token')) {
+      const result = await api.createAdminAccount(details);
+      if (!result?.user) throw new Error('The server did not return the created account.');
+      const created = { ...result.user, id: result.user.id || result.user._id };
+      setUsers((current) => [created, ...current.filter((existing) => existing.id !== created.id)]);
+      return { user: created, offline: false };
+    }
+
+    if (users.some((existing) => existing.email?.toLowerCase() === details.email || (details.usn && existing.usn?.toUpperCase() === details.usn))) {
+      throw new Error('An account with this email or USN already exists.');
+    }
+
+    const created = { id: `u${Date.now()}`, ...details };
+    setUsers((current) => [created, ...current]);
+    return { user: created, offline: true };
+  };
+
+  const fetchAdminUsers = useCallback(async () => {
+    if (!localStorage.getItem('us_token')) return;
+    const result = await api.getAdminUsers();
+    if (!Array.isArray(result?.users)) throw new Error('The server returned an invalid users list.');
+    setUsers(result.users.map((entry) => ({ ...entry, id: entry.id || entry._id })));
+  }, []);
+
   const logout = () => {
     localStorage.removeItem('us_token');
     localStorage.removeItem('us_session');
@@ -367,7 +424,7 @@ export function AppProvider({ children }) {
   };
 
   const value = {
-    user, users, login, register, logout,
+    user, users, login, register, updateStudentProfile, createAdminAccount, fetchAdminUsers, logout,
     requests, requestsLoading, requestsError, fetchRequests, createRequest, updateRequest,
     posts, addPost, votePost, addAnswer, voteAnswer, acceptAnswer,
     postsLoading, postsError, fetchPosts,

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { Field } from '../../components/ui';
+import campusIllustration from '../../assets/campus-login.svg';
 
 export default function Login() {
   const { user, login } = useApp();
@@ -11,90 +12,75 @@ export default function Login() {
   const [errors, setErrors] = useState({});
   const [forgot, setForgot] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   if (user) return <Navigate to={`/${user.role}`} replace />;
 
   const submit = async (e) => {
     e.preventDefault();
     if (loading) return;
-    const er = {};
-    if (!id.trim()) er.id = 'Enter your college email or USN.';
-    if (!pw) er.pw = 'Enter your password.';
-    if (Object.keys(er).length) return setErrors(er);
+    const nextErrors = {};
+    if (!id.trim()) nextErrors.id = 'Enter your email or USN';
+    if (!pw) nextErrors.pw = 'Enter your password';
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) return;
     setLoading(true);
     try {
-      const ok = await login(id, pw);
-      if (!ok) return setErrors({ pw: 'Incorrect email/USN or password.' });
-      nav('/');
+      const ok = await login(id.trim(), pw);
+      if (!ok) setErrors({ form: 'That email/USN and password combination was not recognized.' });
+      else nav('/');
     } finally {
       setLoading(false);
     }
   };
 
-  const fill = (i, p) => { setId(i); setPw(p); setErrors({}); };
-
   return (
-    <div className="auth">
-      <div className="auth-box">
-        <div className="brand">
-          <div className="brand-mark">U</div>
-          <div>
-            <div className="brand-name">UniServe</div>
-            <div className="brand-sub">BMS College of Engineering</div>
+    <main className="login-page">
+      <div className="login-shell">
+        <div className="login-landscape" aria-hidden="true"><img src={campusIllustration} alt="" /></div>
+        <aside className="login-visual-panel" aria-label="Campus services overview">
+          <div className="login-visual-top"><span className="login-campus-tag"><span /> BMSCE · BENGALURU</span><span className="login-visual-index">01 / 03</span></div>
+          <div className="login-visual-copy">
+            <span>ONE CAMPUS. MANY SERVICES.</span>
+            <h2>Campus life,<br />a little <em>simpler.</em></h2>
+            <p>From certificates to support requests, find the help you need in one calm, connected space.</p>
           </div>
-        </div>
+          <div className="login-visual-bottom"><span className="login-bottom-dot" /> Your campus services, all in one place <span className="login-bottom-line" /></div>
+        </aside>
 
-        <div style={{ marginBottom: 20 }}>
-          <span className="badge info" style={{ marginBottom: 10, fontSize: '0.72rem' }}>
-            Portal Access · BMSCE
-          </span>
-          <h1>Sign in</h1>
-          <p className="muted small">One platform. Every campus service at your fingertips.</p>
-        </div>
+        <section className="login-form-panel" aria-labelledby="login-title">
+          <Link className="login-brand" to="/login" aria-label="UniServe home">
+            <span className="login-brand-mark">U</span>
+            <span><strong>UniServe</strong><small>BMS College of Engineering</small></span>
+          </Link>
 
-        <form className="stack" onSubmit={submit} noValidate>
-          <Field label="College email or USN" error={errors.id}>
-            <input
-              className={`input ${errors.id ? 'invalid' : ''}`}
-              value={id}
-              onChange={(e) => setId(e.target.value)}
-              placeholder="e.g. 1BM24CS001"
-              autoComplete="username"
-            />
-          </Field>
-          <Field label="Password" error={errors.pw}>
-            <input
-              className={`input ${errors.pw ? 'invalid' : ''}`}
-              type="password"
-              value={pw}
-              onChange={(e) => setPw(e.target.value)}
-              autoComplete="current-password"
-            />
-          </Field>
-          <button className="btn primary block" type="submit" disabled={loading}>
-            {loading ? 'Signing in...' : 'Sign in'}
-          </button>
-        </form>
+          <div className="login-form-content">
+            <span className="login-eyebrow"><i /> YOUR CAMPUS, CONNECTED</span>
+            <h1 id="login-title">Welcome back</h1>
+            <p className="login-intro">Sign in to manage your campus services and requests.</p>
 
-        <div className="row between" style={{ marginTop: 14 }}>
-          <button type="button" className="link small" onClick={() => setForgot((f) => !f)}>Forgot password?</button>
-          <Link className="link small" to="/register">Create account</Link>
-        </div>
-        {forgot && (
-          <p className="small muted" style={{ marginTop: 10, background: 'var(--accent-soft)', padding: '8px 12px', borderRadius: 8 }}>
-            Password reset will be available once the backend is connected. For now, contact the college IT cell.
-          </p>
-        )}
+            <form className="login-form" onSubmit={submit} noValidate>
+              <Field label="Email or USN" error={errors.id}>
+                <input autoComplete="username" value={id} onChange={(e) => { setId(e.target.value); setErrors((v) => ({ ...v, id: '', form: '' })); }} placeholder="name@bmsce.ac.in or 1BM..." />
+              </Field>
+              <Field label="Password" error={errors.pw}>
+                <div className="login-password-wrap">
+                  <input type={showPassword ? 'text' : 'password'} autoComplete="current-password" value={pw} onChange={(e) => { setPw(e.target.value); setErrors((v) => ({ ...v, pw: '', form: '' })); }} placeholder="Enter your password" />
+                  <button className="login-show-password" type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'Hide' : 'Show'}</button>
+                </div>
+              </Field>
+              <button className="login-forgot" type="button" onClick={() => setForgot((v) => !v)}>Forgot password?</button>
+              {forgot && <p className="login-notice" role="status">Please contact your college administrator to reset your password.</p>}
+              {errors.form && <p className="login-error" role="alert">{errors.form}</p>}
+              <button className="login-submit" type="submit" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'} <span aria-hidden="true">→</span></button>
+            </form>
 
-        <div className="demo">
-          <div className="small faint">Offline demo accounts (password: demo123). With the backend connected, use an account registered there.</div>
-          <div className="chips">
-            <button type="button" className="chip" onClick={() => fill('1BM24CS001', 'demo123')}>Student</button>
-            <button type="button" className="chip" onClick={() => fill('kavitha@bmsce.ac.in', 'demo123')}>Staff</button>
-            <button type="button" className="chip" onClick={() => fill('admin@bmsce.ac.in', 'demo123')}>Admin</button>
+            <p className="login-register">New to UniServe? <Link to="/register">Create an account</Link></p>
           </div>
-        </div>
+          <p className="login-footnote">A simpler way to get things done on campus.</p>
+        </section>
+
       </div>
-    </div>
+    </main>
   );
 }

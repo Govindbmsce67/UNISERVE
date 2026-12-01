@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 
 export default function DemoSwitcher() {
   const { user, login, logout, say } = useApp();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
   const [switching, setSwitching] = useState(false);
 
@@ -38,8 +39,11 @@ export default function DemoSwitcher() {
     navigate('/login');
   };
 
+  if (pathname === '/login' || pathname === '/register') return null;
+
   return (
     <div
+      className="demo-switcher"
       style={{
         position: 'fixed',
         bottom: '18px',
@@ -125,6 +129,7 @@ export default function DemoSwitcher() {
           <span style={{ color: '#cbd8d1' }}>|</span>
           <button
             type="button"
+            className="demo-logout"
             title="Sign out to view Login Page"
             style={{
               border: '1px solid #fad0d7',
