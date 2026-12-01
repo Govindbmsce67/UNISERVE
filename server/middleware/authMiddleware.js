@@ -1,4 +1,3 @@
-
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
@@ -8,7 +7,7 @@ const authMiddleware = async (req, res, next) => {
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return res.status(401).json({
-        message: 'Access denied. Please log in.'
+        message: 'Access denied. Please log in.',
       });
     }
 
@@ -24,28 +23,41 @@ const authMiddleware = async (req, res, next) => {
 
     if (!user) {
       return res.status(401).json({
-        message: 'User account not found. Please log in again.'
+        message: 'User account not found. Please log in again.',
       });
     }
 
     if (user.isActive === false) {
       return res.status(403).json({
-        message: 'Your account has been deactivated.'
+        message: 'Your account has been deactivated.',
       });
     }
 
     req.user = {
-      id: user._id,
-      role: user.role
+      id: user._id.toString(),
+      _id: user._id,
+      role: user.role,
+      dept: user.dept || null,
+      name: user.name,
     };
 
     next();
-
-  } catch (error) {
+  } catch {
     return res.status(401).json({
-      message: 'Invalid or expired token. Please log in again.'
+      message: 'Invalid or expired token. Please log in again.',
     });
   }
 };
+
+const requireRole = (...roles) => (req, res, next) => {
+  if (!req.user || !roles.includes(req.user.role)) {
+    return res.status(403).json({
+      message: 'You are not authorized to perform this action.',
+    });
+  }
+  next();
+};
+
+authMiddleware.requireRole = requireRole;
 
 module.exports = authMiddleware;

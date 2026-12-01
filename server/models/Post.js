@@ -87,6 +87,23 @@ const postSchema = new mongoose.Schema(
       default: null,
     },
 
+    reports: [{
+      userId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+        required: true,
+      },
+      reason: {
+        type: String,
+        default: 'Flagged by community member',
+        trim: true,
+      },
+      createdAt: {
+        type: Date,
+        default: Date.now,
+      },
+    }],
+
     answers: [answerSchema],
   },
   {

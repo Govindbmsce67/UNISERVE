@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import {
-  DEMO_USERS, SEED_REQUESTS, SEED_POSTS, SEED_AVAILABILITY, SEED_NOTIFICATIONS, SERVICE_TYPES,
+  DEMO_USERS, SEED_REQUESTS, SEED_POSTS, SEED_AVAILABILITY, SEED_NOTIFICATIONS, SERVICE_TYPES, DEPARTMENTS,
 } from '../data/bmsce';
 import { api } from '../services/api';
 
@@ -32,12 +32,16 @@ const normalizeRequest = (r) => ({
     : [],
 });
 
+const defaultDepartments = DEPARTMENTS.map((d) => ({ ...d, code: d.id, description: '', isActive: true }));
+
 export function AppProvider({ children }) {
   const [users, setUsers] = useState(() => load('us_users', DEMO_USERS));
   const [user, setUser] = useState(() => load('us_session', null));
   const [requests, setRequests] = useState(() => load('us_requests', SEED_REQUESTS));
   const [posts, setPosts] = useState(() => load('us_posts', SEED_POSTS));
   const [availability, setAvailability] = useState(() => load('us_avail', SEED_AVAILABILITY));
+  const [appointments, setAppointments] = useState(() => load('us_apts', []));
+  const [departments, setDepartments] = useState(() => load('us_depts', defaultDepartments));
   const [notifications, setNotifications] = useState(() => load('us_notifs', SEED_NOTIFICATIONS));
   const [toast, setToast] = useState('');
   const [isBackendConnected, setIsBackendConnected] = useState(false);
@@ -48,22 +52,40 @@ export function AppProvider({ children }) {
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsError, setNotificationsError] = useState('');
   const [notificationsUpdating, setNotificationsUpdating] = useState(false);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [appointmentsLoading, setAppointmentsLoading] = useState(false);
 
   useEffect(() => { try { localStorage.setItem('us_users', JSON.stringify(users)); } catch { /* ignore */ } }, [users]);
   useEffect(() => { try { localStorage.setItem('us_session', JSON.stringify(user)); } catch { /* ignore */ } }, [user]);
   useEffect(() => { try { localStorage.setItem('us_requests', JSON.stringify(requests)); } catch { /* ignore */ } }, [requests]);
   useEffect(() => { try { localStorage.setItem('us_posts', JSON.stringify(posts)); } catch { /* ignore */ } }, [posts]);
   useEffect(() => { try { localStorage.setItem('us_avail', JSON.stringify(availability)); } catch { /* ignore */ } }, [availability]);
+  useEffect(() => { try { localStorage.setItem('us_apts', JSON.stringify(appointments)); } catch { /* ignore */ } }, [appointments]);
+  useEffect(() => { try { localStorage.setItem('us_depts', JSON.stringify(departments)); } catch { /* ignore */ } }, [departments]);
   useEffect(() => { try { localStorage.setItem('us_notifs', JSON.stringify(notifications)); } catch { /* ignore */ } }, [notifications]);
 
-  // Check backend health on mount
+  // Check backend health & verify stored JWT session on mount
   useEffect(() => {
+    let active = true;
     api.healthCheck().then((healthy) => {
-      setIsBackendConnected(healthy);
+      if (active) setIsBackendConnected(healthy);
+      if (healthy && localStorage.getItem('us_token')) {
+        api.getMe()
+          .then((res) => {
+            if (active && res?.user) setUser(res.user);
+          })
+          .catch((err) => {
+            if (active && (err?.status === 401 || err?.status === 403)) {
+              localStorage.removeItem('us_token');
+              localStorage.removeItem('us_session');
+              setUser(null);
+            }
+          });
+      }
     });
+    return () => { active = false; };
   }, []);
 
-  // Load requests from backend when authenticated with a JWT token
   const fetchRequests = useCallback(async (activeUser, quiet = false) => {
     const targetUser = activeUser || user;
     if (!targetUser || !localStorage.getItem('us_token')) return;
@@ -116,21 +138,62 @@ export function AppProvider({ children }) {
     }
   }, []);
 
+  const fetchAvailability = useCallback(async (quiet = false) => {
+    if (!localStorage.getItem('us_token')) return;
+    if (!quiet) setAvailabilityLoading(true);
+    try {
+      const data = await api.getAvailability();
+      if (Array.isArray(data)) setAvailability(data);
+    } catch {
+      /* keep cached availability */
+    } finally {
+      if (!quiet) setAvailabilityLoading(false);
+    }
+  }, []);
+
+  const fetchAppointments = useCallback(async (quiet = false) => {
+    if (!localStorage.getItem('us_token')) return;
+    if (!quiet) setAppointmentsLoading(true);
+    try {
+      const data = await api.getAppointments();
+      if (Array.isArray(data)) setAppointments(data);
+    } catch {
+      /* keep cached appointments */
+    } finally {
+      if (!quiet) setAppointmentsLoading(false);
+    }
+  }, []);
+
+  const fetchDepartments = useCallback(async () => {
+    if (!localStorage.getItem('us_token')) return;
+    try {
+      const data = await api.getDepartments();
+      if (Array.isArray(data)) setDepartments(data);
+    } catch {
+      /* keep default departments */
+    }
+  }, []);
+
   useEffect(() => {
     if (!user || !localStorage.getItem('us_token')) return undefined;
     fetchRequests(user);
     fetchPosts();
     fetchNotifications();
+    fetchAvailability();
+    fetchAppointments();
+    fetchDepartments();
     const refreshInterval = window.setInterval(() => {
       fetchRequests(user, true);
       fetchNotifications(true);
+      fetchAvailability(true);
+      fetchAppointments(true);
     }, 30000);
     return () => window.clearInterval(refreshInterval);
-  }, [user, fetchRequests, fetchPosts, fetchNotifications]);
+  }, [user, fetchRequests, fetchPosts, fetchNotifications, fetchAvailability, fetchAppointments, fetchDepartments]);
 
   const say = useCallback((msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 2400);
+    setTimeout(() => setToast(''), 2600);
   }, []);
 
   const notify = (userId, text) =>
@@ -138,7 +201,6 @@ export function AppProvider({ children }) {
 
   /* ---------- Authentication ---------- */
   const login = async (identifier, password) => {
-    // 1. Try real backend MongoDB API
     try {
       const data = await api.login(identifier, password);
       if (data?.token && data?.user) {
@@ -148,20 +210,18 @@ export function AppProvider({ children }) {
         return true;
       }
     } catch (err) {
-      // Only fall back to offline demo accounts when backend is unreachable
       if (err?.status) return false;
     }
 
-    // 2. Offline fallback (for demo accounts & offline lab review)
     const id = identifier.trim().toLowerCase();
     const found = users.find((u) => (u.email.toLowerCase() === id || (u.usn && u.usn.toLowerCase() === id)) && u.password === password);
     if (!found) return false;
+    localStorage.removeItem('us_token');
     setUser(found);
     return true;
   };
 
   const register = async (data) => {
-    // 1. Try real backend MongoDB API
     try {
       const res = await api.register(data);
       if (res?.token && res?.user) {
@@ -171,7 +231,6 @@ export function AppProvider({ children }) {
         return { ok: true };
       }
     } catch (err) {
-      // Surface real backend validation/duplicate errors instead of falling back
       if (err?.status) {
         return { ok: false, error: err.message || 'Registration failed.' };
       }
@@ -186,8 +245,13 @@ export function AppProvider({ children }) {
     return { ok: true };
   };
 
-  const updateStudentProfile = async ({ cluster, section }) => {
-    const updatedFields = { cluster: cluster.trim(), section: section.trim() };
+  const updateStudentProfile = async (fields) => {
+    const updatedFields = {
+      ...(fields.name !== undefined ? { name: fields.name.trim() } : {}),
+      ...(fields.cluster !== undefined ? { cluster: fields.cluster.trim() } : {}),
+      ...(fields.section !== undefined ? { section: fields.section.trim() } : {}),
+      ...(fields.title !== undefined ? { title: fields.title.trim() } : {}),
+    };
     if (localStorage.getItem('us_token')) {
       try {
         const response = await api.updateStudentProfile(updatedFields);
@@ -206,6 +270,20 @@ export function AppProvider({ children }) {
     return { ok: true };
   };
 
+  const changePassword = async ({ currentPassword, newPassword }) => {
+    if (localStorage.getItem('us_token')) {
+      return api.changePassword({ currentPassword, newPassword });
+    }
+    if (user?.password && user.password !== currentPassword) {
+      throw new Error('Current password is incorrect.');
+    }
+    const updatedUser = { ...user, password: newPassword };
+    setUser(updatedUser);
+    setUsers((current) => current.map((entry) => entry.id === user.id ? { ...entry, password: newPassword } : entry));
+    return { message: 'Password updated locally.' };
+  };
+
+  /* ---------- Admin Users & Departments ---------- */
   const createAdminAccount = async ({ role, name, email, password, usn, branch, sem, dept, title, cluster, section }) => {
     const details = {
       role,
@@ -231,9 +309,46 @@ export function AppProvider({ children }) {
       throw new Error('An account with this email or USN already exists.');
     }
 
-    const created = { id: `u${Date.now()}`, ...details };
+    const created = { id: `u${Date.now()}`, isActive: true, ...details };
     setUsers((current) => [created, ...current]);
     return { user: created, offline: true };
+  };
+
+  const updateAdminUser = async (id, patch) => {
+    if (localStorage.getItem('us_token')) {
+      const result = await api.updateAdminUser(id, patch);
+      if (!result?.user) throw new Error('The server did not return the updated account.');
+      const updated = { ...result.user, id: result.user.id || result.user._id };
+      setUsers((current) => current.map((u) => (u.id === id || u._id === id ? updated : u)));
+      return updated;
+    }
+    let updated;
+    setUsers((current) => current.map((u) => {
+      if (u.id !== id && u._id !== id) return u;
+      updated = { ...u, ...patch };
+      return updated;
+    }));
+    return updated;
+  };
+
+  const toggleUserStatus = async (id, isActive) => {
+    if (localStorage.getItem('us_token')) {
+      const result = await api.toggleAdminUserStatus(id, isActive);
+      if (!result?.user) throw new Error('The server did not return the updated account.');
+      const updated = { ...result.user, id: result.user.id || result.user._id };
+      setUsers((current) => current.map((u) => (u.id === id || u._id === id ? updated : u)));
+      return updated;
+    }
+    setUsers((current) => current.map((u) => (u.id === id ? { ...u, isActive } : u)));
+    return { id, isActive };
+  };
+
+  const resetUserPassword = async (id, newPassword) => {
+    if (localStorage.getItem('us_token')) {
+      return api.resetAdminUserPassword(id, newPassword);
+    }
+    setUsers((current) => current.map((u) => (u.id === id ? { ...u, password: newPassword } : u)));
+    return { message: 'Password updated in local demo mode.' };
   };
 
   const fetchAdminUsers = useCallback(async () => {
@@ -242,6 +357,31 @@ export function AppProvider({ children }) {
     if (!Array.isArray(result?.users)) throw new Error('The server returned an invalid users list.');
     setUsers(result.users.map((entry) => ({ ...entry, id: entry.id || entry._id })));
   }, []);
+
+  const createDepartment = async (data) => {
+    if (localStorage.getItem('us_token')) {
+      const res = await api.createDepartment(data);
+      if (res?.department) {
+        setDepartments((prev) => [...prev, res.department]);
+        return res.department;
+      }
+    }
+    const created = { id: data.code.toLowerCase(), code: data.code.toLowerCase(), ...data, servicesCount: 0, openRequests: 0 };
+    setDepartments((prev) => [...prev, created]);
+    return created;
+  };
+
+  const updateDepartment = async (id, data) => {
+    if (localStorage.getItem('us_token')) {
+      const res = await api.updateDepartment(id, data);
+      if (res?.department) {
+        setDepartments((prev) => prev.map((d) => (d.id === id || d.code === id ? { ...d, ...res.department } : d)));
+        return res.department;
+      }
+    }
+    setDepartments((prev) => prev.map((d) => (d.id === id || d.code === id ? { ...d, ...data } : d)));
+    return { id, ...data };
+  };
 
   const logout = () => {
     localStorage.removeItem('us_token');
@@ -254,12 +394,11 @@ export function AppProvider({ children }) {
     const svc = SERVICE_TYPES[type]?.items?.find((i) => i.id === item) || { name: 'Service Request', dept: 'academics' };
 
     if (localStorage.getItem('us_token')) {
-
       const res = await api.createRequest({ type, item, title: svc.name, dept: svc.dept, details, location, file });
       if (!res?.request) throw new Error('The server did not return the created request.');
       const created = normalizeRequest(res.request);
       setRequests((r) => [created, ...r]);
-      await fetchNotifications();
+      await fetchNotifications(true);
       return created;
     }
 
@@ -287,7 +426,7 @@ export function AppProvider({ children }) {
       if (!res?.request) throw new Error('The server did not return the updated request.');
       const updated = normalizeRequest(res.request);
       setRequests((rs) => rs.map((r) => (r.id === id || r._id === id ? updated : r)));
-      await fetchNotifications();
+      await fetchNotifications(true);
       return updated;
     }
 
@@ -328,7 +467,7 @@ export function AppProvider({ children }) {
         throw err;
       }
     }
-    const created = { id: 'p' + Date.now(), author: user?.name, role: user?.role, createdAt: new Date().toISOString(), votes: 0, voted: false, accepted: null, answers: [], suggest: null, ...p };
+    const created = { id: 'p' + Date.now(), authorId: user?.id, author: user?.name, role: user?.role, createdAt: new Date().toISOString(), votes: 0, voted: false, accepted: null, answers: [], suggest: null, ...p };
     setPosts((ps) => [created, ...ps]);
     return created;
   };
@@ -361,7 +500,7 @@ export function AppProvider({ children }) {
         throw err;
       }
     }
-    const answer = { id: 'a' + Date.now(), author: user?.name, role: user?.role, votes: 0, voted: false, createdAt: new Date().toISOString(), text };
+    const answer = { id: 'a' + Date.now(), authorId: user?.id, author: user?.name, role: user?.role, votes: 0, voted: false, createdAt: new Date().toISOString(), text };
     setPosts((ps) => ps.map((p) => (p.id === postId ? { ...p, answers: [...p.answers, answer] } : p)));
     return answer;
   };
@@ -396,14 +535,92 @@ export function AppProvider({ children }) {
     setPosts((ps) => ps.map((p) => (p.id === postId ? { ...p, accepted: p.accepted === answerId ? null : answerId } : p)));
   };
 
-  /* ---------- Availability ---------- */
-  const setOffice = async (id, patch) => {
-    setAvailability((a) => a.map((o) => (o.id === id ? { ...o, ...patch, updatedAt: new Date().toISOString() } : o)));
-    try {
-      await api.updateAvailability(id, patch);
-    } catch {
-      // Local fallback
+  const reportPost = async (postId, reason) => {
+    if (localStorage.getItem('us_token')) {
+      return api.reportPost(postId, reason);
     }
+    return { message: 'Reported to moderators.' };
+  };
+
+  const deletePost = async (postId) => {
+    if (localStorage.getItem('us_token')) {
+      await api.deletePost(postId);
+    }
+    setPosts((ps) => ps.filter((p) => p.id !== postId));
+  };
+
+  /* ---------- Availability & Appointments ---------- */
+  const setOffice = async (id, patch) => {
+    if (localStorage.getItem('us_token')) {
+      const res = await api.updateAvailability(id, patch);
+      if (res?.office) {
+        setAvailability((a) => a.map((o) => (o.id === id ? res.office : o)));
+        return res.office;
+      }
+    }
+    setAvailability((a) => a.map((o) => (o.id === id ? { ...o, ...patch, updatedAt: new Date().toISOString() } : o)));
+    return { id, ...patch };
+  };
+
+  const toggleWatchOffice = async (id) => {
+    if (localStorage.getItem('us_token')) {
+      const res = await api.toggleOfficeWatch(id);
+      if (res?.office) {
+        setAvailability((a) => a.map((o) => (o.id === id ? res.office : o)));
+      }
+      return Boolean(res?.subscribed);
+    }
+    const watch = load('us_watch', []);
+    const next = watch.includes(id) ? watch.filter((x) => x !== id) : [...watch, id];
+    try { localStorage.setItem('us_watch', JSON.stringify(next)); } catch { /* ignore */ }
+    setAvailability((a) => a.map((o) => (o.id === id ? { ...o, watching: next.includes(id) } : o)));
+    return next.includes(id);
+  };
+
+  const createAppointment = async ({ officeId, slot, reason }) => {
+    if (localStorage.getItem('us_token')) {
+      const res = await api.createAppointment({ officeId, slot, reason });
+      if (res?.appointment) {
+        setAppointments((prev) => [res.appointment, ...prev]);
+        await fetchNotifications(true);
+        return res.appointment;
+      }
+    }
+    const office = availability.find((o) => o.id === officeId);
+    const created = {
+      id: `APT-${1001 + appointments.length}`,
+      officeId,
+      officeName: office?.name || 'Campus Office',
+      studentId: user?.id,
+      studentName: user?.name,
+      usn: user?.usn,
+      slot,
+      reason,
+      status: 'Pending',
+      staffNote: '',
+      createdAt: new Date().toISOString(),
+    };
+    setAppointments((prev) => [created, ...prev]);
+    notify(user?.id, `Appointment ${created.id} requested with ${created.officeName} (${slot}).`);
+    return created;
+  };
+
+  const updateAppointment = async (id, patch) => {
+    if (localStorage.getItem('us_token')) {
+      const res = await api.updateAppointment(id, patch);
+      if (res?.appointment) {
+        setAppointments((prev) => prev.map((a) => (a.id === id || a._id === id ? res.appointment : a)));
+        await fetchNotifications(true);
+        return res.appointment;
+      }
+    }
+    let updated;
+    setAppointments((prev) => prev.map((a) => {
+      if (a.id !== id && a._id !== id) return a;
+      updated = { ...a, ...patch, updatedAt: new Date().toISOString() };
+      return updated;
+    }));
+    return updated;
   };
 
   /* ---------- Notifications ---------- */
@@ -424,21 +641,41 @@ export function AppProvider({ children }) {
     setNotifications((n) => n.map((x) => (x.userId === user?.id ? { ...x, read: true } : x)));
   };
 
+  const markNotificationRead = async (id) => {
+    if (localStorage.getItem('us_token')) {
+      await api.markNotificationRead(id);
+    }
+    setNotifications((n) => n.map((x) => (x.id === id || x._id === id ? { ...x, read: true } : x)));
+  };
+
+  const clearReadNotifications = async () => {
+    if (localStorage.getItem('us_token')) {
+      await api.clearReadNotifications();
+      setNotifications((n) => n.filter((x) => !x.read));
+      return;
+    }
+    setNotifications((n) => n.filter((x) => x.userId !== user?.id || !x.read));
+  };
+
   const resetDemo = () => {
-    ['us_users', 'us_requests', 'us_posts', 'us_avail', 'us_notifs', 'us_token', 'us_session'].forEach((k) => localStorage.getItem(k) && localStorage.removeItem(k));
+    ['us_users', 'us_requests', 'us_posts', 'us_avail', 'us_apts', 'us_depts', 'us_notifs', 'us_token', 'us_session'].forEach((k) => localStorage.getItem(k) && localStorage.removeItem(k));
     setUsers(DEMO_USERS); setRequests(SEED_REQUESTS); setPosts(SEED_POSTS);
-    setAvailability(SEED_AVAILABILITY); setNotifications(SEED_NOTIFICATIONS);
+    setAvailability(SEED_AVAILABILITY); setAppointments([]); setDepartments(defaultDepartments);
+    setNotifications(SEED_NOTIFICATIONS);
     say('Demo data reset');
   };
 
   const value = {
-    user, users, login, register, updateStudentProfile, createAdminAccount, fetchAdminUsers, logout,
+    user, users, login, register, updateStudentProfile, changePassword,
+    createAdminAccount, updateAdminUser, toggleUserStatus, resetUserPassword, fetchAdminUsers, logout,
+    departments, fetchDepartments, createDepartment, updateDepartment,
     requests, requestsLoading, requestsError, fetchRequests, createRequest, updateRequest,
-    posts, addPost, votePost, addAnswer, voteAnswer, acceptAnswer,
+    posts, addPost, votePost, addAnswer, voteAnswer, acceptAnswer, reportPost, deletePost,
     postsLoading, postsError, fetchPosts,
-    availability, setOffice,
+    availability, availabilityLoading, fetchAvailability, setOffice, toggleWatchOffice,
+    appointments, appointmentsLoading, fetchAppointments, createAppointment, updateAppointment,
     notifications: localStorage.getItem('us_token') ? notifications : notifications.filter((n) => n.userId === user?.id),
-    notificationsLoading, notificationsError, notificationsUpdating, fetchNotifications, markAllRead,
+    notificationsLoading, notificationsError, notificationsUpdating, fetchNotifications, markAllRead, markNotificationRead, clearReadNotifications,
     say, resetDemo,
     isBackendConnected,
   };

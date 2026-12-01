@@ -34,6 +34,17 @@ const availabilitySchema = new mongoose.Schema(
       type: String,
       default: null,
     },
+
+    dept: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+
+    watchers: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+    }],
   },
   { timestamps: true }
 );
