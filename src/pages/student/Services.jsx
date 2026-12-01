@@ -17,21 +17,30 @@ export default function Services() {
   const [location, setLocation] = useState(LOCATIONS[0]);
   const [file, setFile] = useState(null);
   const [errors, setErrors] = useState({});
+  const [submitting, setSubmitting] = useState(false);
 
   const switchType = (t) => { setParams({ type: t }); setItem(''); setErrors({}); };
   const selected = group.items.find((i) => i.id === item);
   const dept = selected && DEPARTMENTS.find((d) => d.id === selected.dept);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const er = {};
     if (!item) er.item = 'Choose a service.';
     if (details.trim().length < 10) er.details = 'Add a few details (at least 10 characters).';
     if (type === 'document' && !file) er.file = 'Attach the document to be verified.';
     if (Object.keys(er).length) return setErrors(er);
-    const r = createRequest({ type, item, details: details.trim(), location: type === 'maintenance' ? location : undefined });
-    say(`${r.id} submitted`);
-    nav('/student/requests');
+    setSubmitting(true);
+    try {
+      const r = await createRequest({ type, item, details: details.trim(), location: type === 'maintenance' ? location : undefined });
+      say(`${r.id} submitted`);
+      nav('/student/requests');
+    } catch (err) {
+      setErrors({ details: err.message || 'Failed to submit request.' });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -82,7 +91,9 @@ export default function Services() {
           )}
 
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn primary" type="submit">Submit request</button>
+            <button className="btn primary" type="submit" disabled={submitting}>
+              {submitting ? 'Submitting...' : 'Submit request'}
+            </button>
           </div>
         </form>
       </Card>

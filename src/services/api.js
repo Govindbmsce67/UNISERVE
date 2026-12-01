@@ -60,9 +60,17 @@ export const api = {
   },
 
   // Service Requests
-  async getRequests() {
-    const res = await fetch(`${API_URL}/requests`, { headers: getHeaders() });
-    if (!res.ok) throw new Error('Failed to load requests');
+  async getRequests(user) {
+    const endpoint = user?.role === 'student'
+      ? `/requests/student/${user.id || 'me'}`
+      : '/requests';
+    const res = await fetch(`${API_URL}${endpoint}`, { headers: getHeaders() });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to load requests');
+      error.status = res.status;
+      throw error;
+    }
     return res.json();
   },
 
@@ -73,19 +81,136 @@ export const api = {
       body: JSON.stringify(data),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.message || 'Failed to submit request');
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to submit request');
+      error.status = res.status;
+      throw error;
     }
     return res.json();
   },
 
-  async updateRequestStatus(id, { status, comment }) {
-    const res = await fetch(`${API_URL}/requests/${id}/status`, {
-      method: 'PUT',
+  async updateRequest(id, payload) {
+    const res = await fetch(`${API_URL}/requests/${id}`, {
+      method: 'PATCH',
       headers: getHeaders(),
-      body: JSON.stringify({ status, comment }),
+      body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error('Failed to update request status');
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to update request');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  // UniHelp
+  async getPosts() {
+    const res = await fetch(`${API_URL}/posts`, { headers: getHeaders() });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to load UniHelp posts');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  async createPost(data) {
+    const res = await fetch(`${API_URL}/posts`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to post question');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  async votePost(id) {
+    const res = await fetch(`${API_URL}/posts/${id}/vote`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to vote on question');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  async addAnswer(id, text) {
+    const res = await fetch(`${API_URL}/posts/${id}/answers`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to add answer');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  async voteAnswer(postId, answerId) {
+    const res = await fetch(`${API_URL}/posts/${postId}/answers/${answerId}/vote`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to vote on answer');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  async acceptAnswer(postId, answerId) {
+    const res = await fetch(`${API_URL}/posts/${postId}/answers/${answerId}/accept`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to update accepted answer');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  // Notifications
+  async getNotifications() {
+    const res = await fetch(`${API_URL}/notifications`, { headers: getHeaders() });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to load notifications');
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  },
+
+  async markAllNotificationsRead() {
+    const res = await fetch(`${API_URL}/notifications/read-all`, {
+      method: 'PATCH',
+      headers: getHeaders(),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.message || 'Failed to update notifications');
+      error.status = res.status;
+      throw error;
+    }
     return res.json();
   },
 

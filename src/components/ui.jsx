@@ -68,6 +68,7 @@ export const Timeline = ({ steps }) => (
         <div>
           <div style={{ fontWeight: 500 }}>{t.s}</div>
           <div className="small faint">{fmtDate(t.at)}</div>
+          {t.note && <div className="small muted">{t.note}</div>}
         </div>
       </div>
     ))}

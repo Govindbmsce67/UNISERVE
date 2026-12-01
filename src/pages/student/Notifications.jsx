@@ -3,14 +3,17 @@ import { Card, PageHead, Empty } from '../../components/ui';
 import { timeAgo } from '../../data/bmsce';
 
 export default function Notifications() {
-  const { notifications, markAllRead } = useApp();
+  const { notifications, notificationsLoading, notificationsError, notificationsUpdating, markAllRead } = useApp();
   return (
     <>
       <PageHead title="Notifications">
-        <button className="btn" onClick={markAllRead}>Mark all read</button>
+        <button className="btn" onClick={markAllRead} disabled={notificationsUpdating || notifications.length === 0}>
+          {notificationsUpdating ? 'Updating...' : 'Mark all read'}
+        </button>
       </PageHead>
+      {notificationsError && <p className="small" role="alert" style={{ color: 'var(--bad, #b91c1c)', marginBottom: 12 }}>{notificationsError}</p>}
       <Card flush className="list">
-        {notifications.length === 0 ? <Empty text="You are all caught up." /> : notifications.map((n) => (
+        {notificationsLoading ? <Empty text="Loading notifications..." /> : notifications.length === 0 ? <Empty text="You are all caught up." /> : notifications.map((n) => (
           <div className="item" key={n.id}>
             <span className="status-dot" style={{ background: n.read ? 'transparent' : 'var(--accent)' }} />
             <div className="grow">

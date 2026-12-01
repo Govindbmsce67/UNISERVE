@@ -10,13 +10,26 @@ export default function RequestDetail({ request, onClose }) {
   const canAct = user.role !== 'student';
   const [status, setStatus] = useState(r.status);
   const [comment, setComment] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const dept = DEPARTMENTS.find((d) => d.id === r.dept);
 
-  const save = () => {
-    if (status === r.status && !comment.trim()) return;
-    updateRequest(r.id, { status, comment: comment.trim() });
-    setComment('');
-    say('Request updated');
+  const save = async () => {
+    if (saving || (status === r.status && !comment.trim())) return;
+    setSaving(true);
+    setError('');
+    try {
+      await updateRequest(r.id, {
+        status: status !== r.status ? status : undefined,
+        comment: comment.trim(),
+      });
+      setComment('');
+      say('Request updated');
+    } catch (err) {
+      setError(err.message || 'Failed to update request.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -65,7 +78,10 @@ export default function RequestDetail({ request, onClose }) {
             <Field label="Comment (visible to student)">
               <textarea className="textarea" value={comment} onChange={(e) => setComment(e.target.value)} />
             </Field>
-            <button className="btn primary" onClick={save}>Save update</button>
+            {error && <p className="small" style={{ color: 'var(--bad, #b91c1c)' }}>{error}</p>}
+            <button className="btn primary" onClick={save} disabled={saving}>
+              {saving ? 'Saving...' : 'Save update'}
+            </button>
           </div>
         )}
       </div>
