@@ -87,7 +87,7 @@ export default function Login() {
         )}
 
         <div className="demo">
-          <div className="small faint">Quick demo credentials (password: demo123)</div>
+          <div className="small faint">Offline demo accounts (password: demo123). With the backend connected, use an account registered there.</div>
           <div className="chips">
             <button type="button" className="chip" onClick={() => fill('1BM24CS001', 'demo123')}>Student</button>
             <button type="button" className="chip" onClick={() => fill('kavitha@bmsce.ac.in', 'demo123')}>Staff</button>

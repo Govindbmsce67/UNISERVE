@@ -1,24 +1,35 @@
+import { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 
 export default function DemoSwitcher() {
-  const { user, login, logout } = useApp();
+  const { user, login, logout, say } = useApp();
   const navigate = useNavigate();
-  const location = useLocation();
+  const [switching, setSwitching] = useState(false);
 
-  const isAuthPage = location.pathname === '/login' || location.pathname === '/register';
+  const switchAccount = async (role) => {
+    if (switching) return;
+    const accounts = {
+      student: ['1BM24CS001', 'demo123'],
+      staff: ['kavitha@bmsce.ac.in', 'demo123'],
+      admin: ['admin@bmsce.ac.in', 'demo123'],
+    };
+    const account = accounts[role];
+    if (!account) return;
 
-  const switchAccount = (role) => {
-    if (role === 'student') {
-      login('1BM24CS001', 'demo123');
-      navigate('/student');
-    } else if (role === 'staff') {
-      login('kavitha@bmsce.ac.in', 'demo123');
-      navigate('/staff');
-    } else if (role === 'admin') {
-      login('admin@bmsce.ac.in', 'demo123');
-      navigate('/admin');
+    setSwitching(true);
+    try {
+      const signedIn = await login(...account);
+      if (!signedIn) {
+        say('Demo account unavailable. Use an account registered with the backend.');
+        return;
+      }
+      navigate(`/${role}`);
+    } catch {
+      say('Could not switch demo account. Please try again.');
+    } finally {
+      setSwitching(false);
     }
   };
 
@@ -51,6 +62,7 @@ export default function DemoSwitcher() {
       
       <button
         type="button"
+        disabled={switching}
         style={{
           border: '1px solid',
           borderColor: user?.role === 'student' ? '#c2ebd6' : 'transparent',
@@ -70,6 +82,7 @@ export default function DemoSwitcher() {
 
       <button
         type="button"
+        disabled={switching}
         style={{
           border: '1px solid',
           borderColor: user?.role === 'staff' ? '#fce0c0' : 'transparent',
@@ -89,6 +102,7 @@ export default function DemoSwitcher() {
 
       <button
         type="button"
+        disabled={switching}
         style={{
           border: '1px solid',
           borderColor: user?.role === 'admin' ? '#d2e4de' : 'transparent',
