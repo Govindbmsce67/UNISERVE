@@ -9,21 +9,28 @@ export default function Register() {
   const nav = useNavigate();
   const [f, setF] = useState({ name: '', usn: '', email: '', branch: 'CS', sem: 1, password: '' });
   const [errors, setErrors] = useState({});
+  const [loading, setLoading] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
 
   if (user) return <Navigate to={`/${user.role}`} replace />;
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     const er = {};
     if (f.name.trim().length < 2) er.name = 'Enter your full name.';
     if (!USN_PATTERN.test(f.usn.trim())) er.usn = 'USN looks like 1BM24CS001.';
     if (!f.email.toLowerCase().endsWith('@' + CAMPUS.domain)) er.email = `Use your @${CAMPUS.domain} email.`;
-    if (f.password.length < 6) er.password = 'At least 6 characters.';
+    if (f.password.length < 8) er.password = 'At least 8 characters.';
     if (Object.keys(er).length) return setErrors(er);
-    const res = register({ ...f, name: f.name.trim(), usn: f.usn.trim().toUpperCase(), sem: Number(f.sem) });
-    if (!res.ok) return setErrors({ email: res.error });
-    nav('/');
+    setLoading(true);
+    try {
+      const res = await register({ ...f, name: f.name.trim(), usn: f.usn.trim().toUpperCase(), sem: Number(f.sem) });
+      if (!res.ok) return setErrors({ email: res.error });
+      nav('/');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -56,7 +63,9 @@ export default function Register() {
             </Field>
           </div>
           <Field label="Password" error={errors.password}><input className="input" type="password" value={f.password} onChange={set('password')} /></Field>
-          <button className="btn primary block" type="submit">Create account</button>
+          <button className="btn primary block" type="submit" disabled={loading}>
+            {loading ? 'Creating account...' : 'Create account'}
+          </button>
         </form>
         <p className="small muted" style={{ marginTop: 16 }}>Already registered? <Link className="link" to="/login">Sign in</Link></p>
       </div>

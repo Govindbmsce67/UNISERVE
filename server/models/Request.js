@@ -19,6 +19,13 @@ const requestSchema = new mongoose.Schema({
     required: true
   },
   details: String,
+  attachments: [{
+    originalName: { type: String, required: true },
+    storageName: { type: String, required: true },
+    mimeType: { type: String, required: true },
+    size: { type: Number, required: true },
+    uploadedAt: { type: Date, default: Date.now },
+  }],
   location: String,
   status: {
     type: String,

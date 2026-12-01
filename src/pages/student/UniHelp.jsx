@@ -9,7 +9,7 @@ const allServices = Object.entries(SERVICE_TYPES).flatMap(([type, g]) => g.items
 
 // Shared by students and staff. Staff replies are labelled.
 export default function UniHelp() {
-  const { user, posts, addPost, votePost, addAnswer, voteAnswer, acceptAnswer, say } = useApp();
+  const { user, posts, postsLoading, postsError, addPost, votePost, addAnswer, voteAnswer, acceptAnswer, say } = useApp();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
   const [sort, setSort] = useState('new');
@@ -18,6 +18,17 @@ export default function UniHelp() {
   const [form, setForm] = useState({ title: '', body: '', category: 'General' });
   const [err, setErr] = useState('');
   const [reply, setReply] = useState('');
+  const [posting, setPosting] = useState(false);
+  const [answering, setAnswering] = useState(false);
+
+  const runAction = async (action) => {
+    setErr('');
+    try {
+      await action();
+    } catch (error) {
+      setErr(error.message || 'Could not complete that action.');
+    }
+  };
 
   const list = posts
     .filter((p) => (cat === 'All' ? true : p.category === cat))
@@ -29,12 +40,20 @@ export default function UniHelp() {
     ? posts.filter((p) => p.title.toLowerCase().includes(form.title.trim().toLowerCase().split(' ')[0])).slice(0, 3)
     : [];
 
-  const submit = () => {
+  const submit = async () => {
+    if (posting) return;
     if (form.title.trim().length < 8) return setErr('Write a clear question title (at least 8 characters).');
     if (form.body.trim().length < 10) return setErr('Add a few details so others can help.');
-    addPost({ title: form.title.trim(), body: form.body.trim(), category: form.category });
-    setForm({ title: '', body: '', category: 'General' }); setErr(''); setAsk(false);
-    say('Question posted');
+    setPosting(true);
+    try {
+      await addPost({ title: form.title.trim(), body: form.body.trim(), category: form.category });
+      setForm({ title: '', body: '', category: 'General' }); setErr(''); setAsk(false);
+      say('Question posted');
+    } catch (error) {
+      setErr(error.message || 'Failed to post question.');
+    } finally {
+      setPosting(false);
+    }
   };
 
   const post = posts.find((p) => p.id === openId);
@@ -61,11 +80,13 @@ export default function UniHelp() {
         {['All', ...HELP_CATEGORIES].map((c) => <button key={c} className={`chip ${cat === c ? 'on' : ''}`} onClick={() => setCat(c)}>{c}</button>)}
       </div>
 
+      {(postsError || err) && <p className="small" role="alert" style={{ color: 'var(--bad, #b91c1c)', marginBottom: 12 }}>{err || postsError}</p>}
+
       <Card flush className="list">
-        {list.length === 0 ? <Empty text="No questions found. Be the first to ask." /> : list.map((p) => (
+        {postsLoading ? <Empty text="Loading questions..." /> : list.length === 0 ? <Empty text="No questions found. Be the first to ask." /> : list.map((p) => (
           <div className="item click" key={p.id} onClick={() => setOpenId(p.id)} style={{ alignItems: 'flex-start' }}>
             <div className="votes" onClick={(e) => e.stopPropagation()}>
-              <button className={p.voted ? 'on' : ''} onClick={() => votePost(p.id)} aria-label="Upvote"><ChevronUp size={18} /></button>
+              <button className={p.voted ? 'on' : ''} onClick={() => runAction(() => votePost(p.id))} aria-label="Upvote"><ChevronUp size={18} /></button>
               <span className="small mono">{p.votes}</span>
             </div>
             <div className="grow">
@@ -101,7 +122,7 @@ export default function UniHelp() {
               <textarea className="textarea" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} />
             </Field>
             {err && <span className="small" style={{ color: 'var(--bad)' }}>{err}</span>}
-            <button className="btn primary" onClick={submit}>Post question</button>
+            <button className="btn primary" onClick={submit} disabled={posting}>{posting ? 'Posting...' : 'Post question'}</button>
           </div>
         </Modal>
       )}
@@ -126,7 +147,7 @@ export default function UniHelp() {
               {[...post.answers].sort((a, b) => (b.id === post.accepted) - (a.id === post.accepted) || b.votes - a.votes).map((a) => (
                 <div key={a.id} className="row" style={{ alignItems: 'flex-start' }}>
                   <div className="votes">
-                    <button className={a.voted ? 'on' : ''} onClick={() => voteAnswer(post.id, a.id)} aria-label="Upvote answer"><ChevronUp size={18} /></button>
+                    <button className={a.voted ? 'on' : ''} onClick={() => runAction(() => voteAnswer(post.id, a.id))} aria-label="Upvote answer"><ChevronUp size={18} /></button>
                     <span className="small mono">{a.votes}</span>
                   </div>
                   <div style={{ flex: 1 }}>
@@ -137,7 +158,7 @@ export default function UniHelp() {
                     </div>
                     <p className="muted">{a.text}</p>
                     {post.author === user.name && (
-                      <button className="link small" onClick={() => acceptAnswer(post.id, a.id)}>{post.accepted === a.id ? 'Unaccept' : 'Mark as solution'}</button>
+                      <button className="link small" onClick={() => runAction(() => acceptAnswer(post.id, a.id))}>{post.accepted === a.id ? 'Unaccept' : 'Mark as solution'}</button>
                     )}
                   </div>
                 </div>
@@ -149,7 +170,19 @@ export default function UniHelp() {
             </Field>
             <div className="row between">
               <button className="btn ghost sm" onClick={() => say('Reported to moderators')}><Flag size={13} /> Report</button>
-              <button className="btn primary" onClick={() => { if (reply.trim().length < 3) return; addAnswer(post.id, reply.trim()); setReply(''); }}>Post answer</button>
+              <button className="btn primary" disabled={answering} onClick={async () => {
+                if (answering || reply.trim().length < 3) return;
+                setAnswering(true);
+                setErr('');
+                try {
+                  await addAnswer(post.id, reply.trim());
+                  setReply('');
+                } catch (error) {
+                  setErr(error.message || 'Failed to add answer.');
+                } finally {
+                  setAnswering(false);
+                }
+              }}>{answering ? 'Posting...' : 'Post answer'}</button>
             </div>
           </div>
         </Modal>

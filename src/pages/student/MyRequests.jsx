@@ -8,7 +8,7 @@ import RequestDetail from '../../components/RequestDetail';
 const FILTERS = ['All', 'Active', 'Resolved'];
 
 export default function MyRequests() {
-  const { user, requests } = useApp();
+  const { user, requests, requestsLoading, requestsError } = useApp();
   const [q, setQ] = useState('');
   const [f, setF] = useState('All');
   const [open, setOpen] = useState(null);
@@ -34,8 +34,10 @@ export default function MyRequests() {
         </div>
       </div>
 
+      {requestsError && <p className="small" style={{ color: 'var(--bad, #b91c1c)', marginBottom: 12 }}>{requestsError}</p>}
+
       <Card flush className="list">
-        {list.length === 0 ? <Empty text="No matching requests." /> : list.map((r) => <RequestRow key={r.id} r={r} onClick={() => setOpen(r)} />)}
+        {requestsLoading ? <Empty text="Loading requests..." /> : list.length === 0 ? <Empty text="No matching requests." /> : list.map((r) => <RequestRow key={r.id} r={r} onClick={() => setOpen(r)} />)}
       </Card>
 
       {open && <RequestDetail request={open} onClose={() => setOpen(null)} />}

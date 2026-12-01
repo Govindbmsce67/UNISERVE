@@ -1,128 +1,102 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Bell, CalendarClock, FilePlus2, FileText, MessageSquare, ClipboardList } from 'lucide-react';
+import { FileCheck2, Wrench, MessageSquareWarning, IdCard, ArrowRight, Sparkles } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { Card, DashboardMetric, RequestRow, Empty } from '../../components/ui';
+import { Card, RequestRow, Empty } from '../../components/ui';
 import RequestDetail from '../../components/RequestDetail';
 import { BRANCHES, timeAgo } from '../../data/bmsce';
 
 const QUICK = [
-  { to: '/student/services', icon: FilePlus2, title: 'New service request', sub: 'Browse available college services' },
-  { to: '/student/requests', icon: ClipboardList, title: 'My requests', sub: 'Track current and completed requests' },
-  { to: '/student/availability', icon: CalendarClock, title: 'Office availability', sub: 'Check the latest office updates' },
-  { to: '/student/unihelp', icon: MessageSquare, title: 'UniHelp', sub: 'Browse campus questions and answers' },
+  { to: '/student/services?type=document', icon: FileCheck2, title: 'Verify a document', sub: 'Bonafide, marks card, transcripts' },
+  { to: '/student/services?type=service', icon: IdCard, title: 'Student service', sub: 'ID card, no-dues, hostel' },
+  { to: '/student/services?type=complaint', icon: MessageSquareWarning, title: 'Raise a complaint', sub: 'Academic, hostel, fees' },
+  { to: '/student/services?type=maintenance', icon: Wrench, title: 'Report a fault', sub: 'Classroom, Wi-Fi, water' },
 ];
 
-const greeting = () => {
-  const hour = new Date().getHours();
-  if (hour < 12) return 'Good morning';
-  if (hour < 18) return 'Good afternoon';
-  return 'Good evening';
-};
-
 export default function Dashboard() {
-  const { user, requests, availability, notifications } = useApp();
+  const { user, requests, availability } = useApp();
   const [open, setOpen] = useState(null);
-  const mine = requests
-    .filter((r) => r.studentId === user.id)
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  const mine = requests.filter((r) => r.studentId === user.id);
   const active = mine.filter((r) => !['Resolved', 'Rejected'].includes(r.status));
-  const resolved = mine.filter((r) => r.status === 'Resolved');
-  const unread = notifications.filter((notification) => !notification.read).length;
   const branch = BRANCHES.find((b) => b.code === user.branch);
   const first = user.name.split(' ')[0];
-  const recentOffices = [...availability]
-    .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
-    .slice(0, 3);
+  const offices = availability.slice(0, 4);
 
   return (
     <>
-      <section className="dashboard-welcome">
+      {/* Student Specific Hero: Mint Dew Theme */}
+      <div className="role-hero student">
         <div>
-          <p className="dashboard-kicker">Student portal{user.usn ? ` · ${user.usn}` : ''}</p>
-          <h1>{greeting()}, {first}</h1>
-          <p>{branch?.name || 'Your college services'}{user.sem ? ` · Semester ${user.sem}` : ''}. Keep track of requests and check office updates before you visit.</p>
+          <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+            <span className="badge ok" style={{ fontSize: '0.72rem' }}>
+              <Sparkles size={12} /> Student Portal
+            </span>
+            <span className="small faint">BMSCE #{user.usn}</span>
+          </div>
+          <h1 style={{ fontSize: '1.4rem' }}>Good day, {first}!</h1>
+          <p className="small muted" style={{ marginTop: 2 }}>
+            {branch?.name || 'Engineering'} · Semester {user.sem}
+          </p>
         </div>
-        <Link className="btn primary" to="/student/services"><FilePlus2 size={16} /> Create a request</Link>
-      </section>
-
-      <div className="grid c4 dashboard-metrics">
-        <DashboardMetric icon={FileText} value={mine.length} label="Total requests" />
-        <DashboardMetric icon={CalendarClock} value={active.length} label="In progress" />
-        <DashboardMetric icon={ClipboardList} value={resolved.length} label="Resolved" />
-        <DashboardMetric icon={Bell} value={unread} label="Unread notifications" />
+        <div style={{ textAlign: 'right' }}>
+          <span className="badge info" style={{ fontWeight: 600 }}>
+            {active.length} active {active.length === 1 ? 'request' : 'requests'}
+          </span>
+        </div>
       </div>
 
-      <div className="dashboard-columns">
-        <div className="dashboard-main-column">
-          <section className="dashboard-section">
-            <div className="section-heading">
-              <div><h2>Recent requests</h2><p className="small muted">Your latest service activity</p></div>
-              <Link className="link" to="/student/requests">View all <ArrowRight size={14} /></Link>
+      <div className="grid c4">
+        {QUICK.map(({ to, icon: Icon, title, sub }) => (
+          <Link key={title} to={to} className="action">
+            <span className="ico"><Icon size={18} strokeWidth={1.75} /></span>
+            <div>
+              <div style={{ fontWeight: 500 }}>{title}</div>
+              <div className="small muted">{sub}</div>
             </div>
-            <Card flush className="list">
-              {mine.length === 0 ? <Empty text="Your requests will appear here once submitted." /> :
-                mine.slice(0, 5).map((request) => <RequestRow key={request.id} r={request} onClick={() => setOpen(request)} />)}
-            </Card>
-          </section>
+          </Link>
+        ))}
+      </div>
 
-          <section className="dashboard-section">
-            <div className="section-heading">
-              <div><h2>Office updates</h2><p className="small muted">Most recently updated</p></div>
-              <Link className="link" to="/student/availability">All offices <ArrowRight size={14} /></Link>
-            </div>
-            <Card flush className="list">
-              {recentOffices.length === 0 ? <Empty text="Office availability is not available yet." /> : recentOffices.map((office) => {
-                const statusKey = office.status.toLowerCase();
-                return (
-                  <div className="office-row" key={office.id}>
-                    <div className="grow">
-                      <div className="row between wrap">
-                        <strong>{office.name}</strong>
-                        <span className={`status-pill ${statusKey}`}><span className={`status-indicator ${statusKey}`} />{office.status}</span>
-                      </div>
-                      <p className="small muted">{office.place} · updated {timeAgo(office.updatedAt)}</p>
-                      {office.note && <p className="small faint">{office.note}</p>}
+      <div className="section">
+        <div className="row between">
+          <h2>In progress <span className="faint mono" style={{ fontWeight: 400 }}>({active.length})</span></h2>
+          <Link className="link small" to="/student/requests">View all requests</Link>
+        </div>
+        <Card flush className="list">
+          {active.length === 0 ? (
+            <Empty text="No active requests right now." />
+          ) : (
+            active.slice(0, 4).map((r) => <RequestRow key={r.id} r={r} onClick={() => setOpen(r)} />)
+          )}
+        </Card>
+      </div>
+
+      <div className="section">
+        <div className="row between">
+          <h2>Who is available now</h2>
+          <Link className="link small" to="/student/availability">
+            See all <ArrowRight size={13} style={{ verticalAlign: -2 }} />
+          </Link>
+        </div>
+        <Card flush className="list">
+          {offices.map((o) => {
+            const statusKey = o.status.toLowerCase();
+            return (
+              <div className={`office-row ${statusKey}`} key={o.id}>
+                <div className="grow">
+                  <div className="row between">
+                    <div className="title" style={{ fontWeight: 600 }}>{o.name}</div>
+                    <div className={`status-pill ${statusKey}`}>
+                      <span className={`status-indicator ${statusKey}`} />
+                      <span>{o.status}</span>
                     </div>
                   </div>
-                );
-              })}
-            </Card>
-          </section>
-        </div>
-
-        <div className="dashboard-rail">
-          <section className="dashboard-section">
-            <div className="section-heading"><div><h2>Quick actions</h2><p className="small muted">Go straight to a common task</p></div></div>
-            <Card className="dashboard-action-list">
-              {QUICK.map(({ to, icon: Icon, title, sub }) => (
-                <Link key={title} to={to} className="dashboard-action">
-                  <span className="dashboard-action-icon"><Icon size={17} /></span>
-                  <span className="dashboard-action-copy"><strong>{title}</strong><span>{sub}</span></span>
-                  <ArrowRight size={15} className="dashboard-action-arrow" />
-                </Link>
-              ))}
-            </Card>
-          </section>
-
-          <section className="dashboard-section">
-            <div className="section-heading">
-              <div><h2>Notifications</h2><p className="small muted">Recent updates for you</p></div>
-              <Link className="link" to="/student/notifications">See all <ArrowRight size={14} /></Link>
-            </div>
-            <Card flush className="list">
-              {notifications.length === 0 ? <Empty text="You are all caught up." /> : notifications.slice(0, 3).map((notification) => (
-                <div className="item notification-item" key={notification.id}>
-                  <span className={`notification-dot ${notification.read ? '' : 'unread'}`} />
-                  <div className="grow">
-                    <div className="notification-text">{notification.text}</div>
-                    <div className="small faint">{timeAgo(notification.at)}</div>
-                  </div>
+                  <div className="small faint" style={{ marginTop: 2 }}>{o.place} · updated {timeAgo(o.updatedAt)}</div>
                 </div>
-              ))}
-            </Card>
-          </section>
-        </div>
+              </div>
+            );
+          })}
+        </Card>
       </div>
 
       {open && <RequestDetail request={open} onClose={() => setOpen(null)} />}

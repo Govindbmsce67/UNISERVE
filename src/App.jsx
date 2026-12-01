@@ -52,6 +52,7 @@ export default function App() {
           <Route path="/staff" element={<ProtectedRoute role="staff"><StaffLayout /></ProtectedRoute>}>
             <Route index element={<StDashboard />} />
             <Route path="requests" element={<StRequests />} />
+            <Route path="notifications" element={<Notifications />} />
             <Route path="verification" element={<StRequests only="document" title="Document verification" />} />
             <Route path="complaints" element={<StRequests only="complaint" title="Complaints" />} />
             <Route path="maintenance" element={<StRequests only="maintenance" title="Maintenance" />} />
@@ -62,6 +63,7 @@ export default function App() {
           <Route path="/admin" element={<ProtectedRoute role="admin"><AdminLayout /></ProtectedRoute>}>
             <Route index element={<ADashboard />} />
             <Route path="requests" element={<StRequests all title="All requests" />} />
+            <Route path="notifications" element={<Notifications />} />
             <Route path="users" element={<Users />} />
             <Route path="departments" element={<Departments />} />
             <Route path="reports" element={<Reports />} />

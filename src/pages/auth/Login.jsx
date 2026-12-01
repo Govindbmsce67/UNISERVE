@@ -10,17 +10,25 @@ export default function Login() {
   const [pw, setPw] = useState('');
   const [errors, setErrors] = useState({});
   const [forgot, setForgot] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   if (user) return <Navigate to={`/${user.role}`} replace />;
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    if (loading) return;
     const er = {};
     if (!id.trim()) er.id = 'Enter your college email or USN.';
     if (!pw) er.pw = 'Enter your password.';
     if (Object.keys(er).length) return setErrors(er);
-    if (!login(id, pw)) return setErrors({ pw: 'Incorrect email/USN or password.' });
-    nav('/');
+    setLoading(true);
+    try {
+      const ok = await login(id, pw);
+      if (!ok) return setErrors({ pw: 'Incorrect email/USN or password.' });
+      nav('/');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const fill = (i, p) => { setId(i); setPw(p); setErrors({}); };
@@ -63,7 +71,9 @@ export default function Login() {
               autoComplete="current-password"
             />
           </Field>
-          <button className="btn primary block" type="submit">Sign in</button>
+          <button className="btn primary block" type="submit" disabled={loading}>
+            {loading ? 'Signing in...' : 'Sign in'}
+          </button>
         </form>
 
         <div className="row between" style={{ marginTop: 14 }}>
@@ -77,7 +87,7 @@ export default function Login() {
         )}
 
         <div className="demo">
-          <div className="small faint">Quick demo credentials (password: demo123)</div>
+          <div className="small faint">Offline demo accounts (password: demo123). With the backend connected, use an account registered there.</div>
           <div className="chips">
             <button type="button" className="chip" onClick={() => fill('1BM24CS001', 'demo123')}>Student</button>
             <button type="button" className="chip" onClick={() => fill('kavitha@bmsce.ac.in', 'demo123')}>Staff</button>

@@ -1,10 +1,8 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, ArrowRight, Building2, ClipboardList, FileText, Users } from 'lucide-react';
+import { Activity, Layers, AlertCircle, Users as UsersIcon } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { Card, DashboardMetric, Empty, RequestRow } from '../../components/ui';
-import RequestDetail from '../../components/RequestDetail';
-import { DEPARTMENTS, SERVICE_TYPES } from '../../data/bmsce';
+import { Card, Stat } from '../../components/ui';
+import { DEPARTMENTS, SERVICE_TYPES, fmtDate } from '../../data/bmsce';
 
 export const isOverdue = (r) => {
   if (['Resolved', 'Rejected'].includes(r.status)) return false;
@@ -13,91 +11,69 @@ export const isOverdue = (r) => {
 };
 
 export default function AdminDashboard() {
-  const { user, requests, users } = useApp();
-  const [openRequest, setOpenRequest] = useState(null);
+  const { requests, requestsLoading, requestsError, users } = useApp();
   const open = requests.filter((r) => !['Resolved', 'Rejected'].includes(r.status));
   const overdue = requests.filter(isOverdue);
   const resolved = requests.filter((r) => r.status === 'Resolved');
-  const resolutionRate = requests.length ? Math.round((resolved.length / requests.length) * 100) : null;
-  const recent = [...requests].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 6);
-  const first = user.name.split(' ')[0];
+  const resolutionRate = requests.length ? Math.round((resolved.length / requests.length) * 100) : 100;
 
   return (
     <>
-      <section className="dashboard-welcome">
+      {/* Admin Specific Hero: Slate Sage Governance Theme */}
+      <div className="role-hero admin">
         <div>
-          <p className="dashboard-kicker"><Activity size={14} /> Campus administration</p>
-          <h1>Welcome, {first}</h1>
-          <p>Monitor campus service requests and manage the UniServe directory.</p>
-        </div>
-        <span className="dashboard-resolution">{resolutionRate === null ? 'No request data' : `${resolutionRate}% resolved`}</span>
-      </section>
-
-      <div className="grid c4 dashboard-metrics">
-        <DashboardMetric icon={FileText} value={requests.length} label="Total requests" />
-        <DashboardMetric icon={ClipboardList} value={open.length} label="Open in queue" />
-        <DashboardMetric icon={Activity} value={overdue.length} label="Overdue requests" />
-        <DashboardMetric icon={Users} value={users.length} label="Accounts" />
-      </div>
-
-      <div className="dashboard-columns admin-dashboard-columns">
-        <section className="dashboard-section">
-          <div className="section-heading">
-            <div><h2>Recent campus requests</h2><p className="small muted">Latest activity across departments</p></div>
-            <Link className="link" to="/admin/requests">All requests <ArrowRight size={14} /></Link>
+          <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+            <span className="badge info" style={{ fontSize: '0.72rem' }}>
+              <Activity size={12} /> Campus Administration
+            </span>
+            <span className="small faint">BMSCE System Governance</span>
           </div>
-          <Card flush className="list">
-            {recent.length === 0 ? <Empty text="Campus requests will appear here when submitted." /> :
-              recent.map((request) => <RequestRow key={request.id} r={request} showStudent onClick={() => setOpenRequest(request)} />)}
-          </Card>
-        </section>
-
-        <div className="dashboard-rail">
-          <section className="dashboard-section">
-            <div className="section-heading"><div><h2>Management</h2><p className="small muted">Administrative tools</p></div></div>
-            <Card className="dashboard-action-list">
-              <Link to="/admin/users" className="dashboard-action">
-                <span className="dashboard-action-icon"><Users size={17} /></span>
-                <span className="dashboard-action-copy"><strong>Manage users</strong><span>Review campus accounts</span></span>
-                <ArrowRight size={15} className="dashboard-action-arrow" />
-              </Link>
-              <Link to="/admin/departments" className="dashboard-action">
-                <span className="dashboard-action-icon"><Building2 size={17} /></span>
-                <span className="dashboard-action-copy"><strong>Departments</strong><span>Manage service offices</span></span>
-                <ArrowRight size={15} className="dashboard-action-arrow" />
-              </Link>
-              <Link to="/admin/reports" className="dashboard-action">
-                <span className="dashboard-action-icon"><Activity size={17} /></span>
-                <span className="dashboard-action-copy"><strong>Reports</strong><span>Review service performance</span></span>
-                <ArrowRight size={15} className="dashboard-action-arrow" />
-              </Link>
-            </Card>
-          </section>
-
-          <section className="dashboard-section">
-            <div className="section-heading">
-              <div><h2>Overdue requests</h2><p className="small muted">Compared with service turnaround targets</p></div>
-              <Link className="link" to="/admin/requests">Queue <ArrowRight size={14} /></Link>
-            </div>
-            <Card flush className="list">
-              {overdue.length === 0 ? <Empty text="No overdue requests at this time." /> : overdue.slice(0, 4).map((request) => {
-                const department = DEPARTMENTS.find((item) => item.id === request.dept);
-                return (
-                  <button className="item overdue-item" type="button" key={request.id} onClick={() => setOpenRequest(request)}>
-                    <span className="grow">
-                      <span className="title">{request.title}</span>
-                      <span className="small faint">{request.id} · {department?.name || 'Department'}</span>
-                    </span>
-                    <span className="badge bad">Overdue</span>
-                  </button>
-                );
-              })}
-            </Card>
-          </section>
+          <h1 style={{ fontSize: '1.4rem' }}>Campus Telemetry & Control</h1>
+          <p className="small muted" style={{ marginTop: 2 }}>
+            Real-time monitor across 9 college departments and active user services
+          </p>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <span className="tag" style={{ background: '#fff', border: '1px solid #c2ebd6', color: '#1e754d', fontWeight: 500 }}>
+            ● Resolution Rate: {resolutionRate}%
+          </span>
         </div>
       </div>
 
-      {openRequest && <RequestDetail request={openRequest} onClose={() => setOpenRequest(null)} />}
+      {requestsError && <p className="small" role="alert" style={{ color: 'var(--bad, #b91c1c)', marginTop: 12 }}>{requestsError}</p>}
+      {requestsLoading && <p className="small faint" style={{ marginTop: 12 }}>Loading current request data...</p>}
+      <div className="grid c4 keep2">
+        <Stat num={requests.length} label="Total requests" />
+        <Stat num={open.length} label="Open in queue" />
+        <Stat num={overdue.length} label="Overdue SLA" />
+        <Stat num={users.length} label="Active accounts" />
+      </div>
+
+      <div className="section">
+        <div className="row between">
+          <h2>Overdue requests <span className="faint mono">({overdue.length})</span></h2>
+          <Link className="link small" to="/admin/requests">View all campus requests</Link>
+        </div>
+        <Card flush className="list">
+          {overdue.length === 0 ? (
+            <div className="empty" style={{ padding: '36px 20px' }}>
+              All service requests are currently within the expected delivery SLA.
+            </div>
+          ) : (
+            overdue.map((r) => (
+              <div className="item" key={r.id}>
+                <div className="grow">
+                  <div className="title">{r.title}</div>
+                  <div className="small faint">
+                    {r.id} · {DEPARTMENTS.find((d) => d.id === r.dept)?.name} · raised {fmtDate(r.createdAt)}
+                  </div>
+                </div>
+                <span className="badge bad">Overdue</span>
+              </div>
+            ))
+          )}
+        </Card>
+      </div>
     </>
   );
 }

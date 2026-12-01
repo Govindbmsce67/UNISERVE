@@ -15,17 +15,6 @@ export const Stat = ({ num, label }) => (
   </Card>
 );
 
-export const DashboardMetric = ({ icon: Icon, value, label, detail }) => (
-  <Card className="dashboard-metric">
-    <div className="metric-topline">
-      {Icon && <span className="metric-icon"><Icon size={18} strokeWidth={1.8} /></span>}
-      {detail && <span className="metric-detail">{detail}</span>}
-    </div>
-    <div className="metric-value mono">{value}</div>
-    <div className="metric-label">{label}</div>
-  </Card>
-);
-
 export const ModernStat = ({ icon: Icon, num, label, trend }) => (
   <Card className="stat">
     <div className="row between" style={{ marginBottom: 8 }}>
@@ -79,6 +68,7 @@ export const Timeline = ({ steps }) => (
         <div>
           <div style={{ fontWeight: 500 }}>{t.s}</div>
           <div className="small faint">{fmtDate(t.at)}</div>
+          {t.note && <div className="small muted">{t.note}</div>}
         </div>
       </div>
     ))}
@@ -86,15 +76,15 @@ export const Timeline = ({ steps }) => (
 );
 
 export const RequestRow = ({ r, onClick, showStudent }) => (
-  <button className="item click request-row" type="button" onClick={onClick} aria-label={`Open request ${r.id}: ${r.title}`}>
-    <span className="grow">
-      <span className="title">{r.title}</span>
-      <span className="small faint mono">
+  <div className="item click" onClick={onClick}>
+    <div className="grow">
+      <div className="title">{r.title}</div>
+      <div className="small faint mono">
         {r.id} · {fmtDate(r.createdAt)}{showStudent ? ` · ${r.studentName} (${r.usn})` : ''}
-      </span>
-    </span>
+      </div>
+    </div>
     <StatusBadge status={r.status} />
-  </button>
+  </div>
 );
 
 export const Skeleton = ({ width = '100%', height = '16px', style, className = '' }) => (

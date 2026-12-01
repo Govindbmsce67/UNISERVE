@@ -7,10 +7,12 @@ import { STATUSES, DEPARTMENTS, SERVICE_TYPES, fmtDate } from '../../data/bmsce'
 
 // Used by staff (their department, optionally one type) and admin (everything).
 export default function Requests({ only, all, title = 'Requests' }) {
-  const { user, requests, updateRequest, say } = useApp();
+  const { user, requests, requestsLoading, requestsError, updateRequest, say } = useApp();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('All');
   const [open, setOpen] = useState(null);
+  const [reassigning, setReassigning] = useState('');
+  const [reassignError, setReassignError] = useState('');
 
   const list = requests
     .filter((r) => (all ? true : r.dept === user.dept))
@@ -18,14 +20,26 @@ export default function Requests({ only, all, title = 'Requests' }) {
     .filter((r) => (status === 'All' ? true : r.status === status))
     .filter((r) => (r.title + r.id + r.studentName + r.usn).toLowerCase().includes(q.toLowerCase()));
 
-  const reassign = (r, dept) => {
-    updateRequest(r.id, { dept, comment: `Reassigned to ${DEPARTMENTS.find((d) => d.id === dept).name}.` });
-    say('Request reassigned');
+  const reassign = async (r, dept) => {
+    if (reassigning) return;
+    setReassigning(r.id);
+    setReassignError('');
+    try {
+      const office = DEPARTMENTS.find((d) => d.id === dept)?.name || 'another office';
+      await updateRequest(r.id, { dept, comment: `Reassigned to ${office}.` });
+      say('Request reassigned');
+    } catch (err) {
+      setReassignError(err.message || 'Unable to reassign request.');
+    } finally {
+      setReassigning('');
+    }
   };
 
   return (
     <>
       <PageHead title={title} sub={`${list.length} ${list.length === 1 ? 'request' : 'requests'}`} />
+      {requestsError && <p className="small" role="alert" style={{ color: 'var(--bad, #b91c1c)', marginBottom: 12 }}>{requestsError}</p>}
+      {reassignError && <p className="small" role="alert" style={{ color: 'var(--bad, #b91c1c)', marginBottom: 12 }}>{reassignError}</p>}
       <div className="row wrap" style={{ marginBottom: 12 }}>
         <div className="search">
           <Search size={15} />
@@ -37,7 +51,7 @@ export default function Requests({ only, all, title = 'Requests' }) {
       </div>
 
       <Card flush>
-        {list.length === 0 ? <Empty text="No requests match." /> : (
+        {requestsLoading ? <Empty text="Loading requests..." /> : list.length === 0 ? <Empty text="No requests match." /> : (
           <table>
             <thead>
               <tr>
@@ -53,7 +67,7 @@ export default function Requests({ only, all, title = 'Requests' }) {
                   <td className="hide-sm muted">{SERVICE_TYPES[r.type].label}</td>
                   {all && (
                     <td>
-                      <select className="select" style={{ padding: '4px 8px', fontSize: '0.8rem' }} value={r.dept} onChange={(e) => reassign(r, e.target.value)}>
+                      <select className="select" style={{ padding: '4px 8px', fontSize: '0.8rem' }} value={r.dept} onChange={(e) => reassign(r, e.target.value)} disabled={reassigning === r.id}>
                         {DEPARTMENTS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                       </select>
                     </td>
