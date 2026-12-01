@@ -55,15 +55,40 @@ const verifyRequestUpload = async (req, res, next) => {
   }
 };
 const parseRequestUpload = (req, res, next) => {
-  upload.single('attachment')(req, res, (error) => {
-    if (!error) return next();
-    if (req.file?.path) fs.unlink(req.file.path, () => {});
-    const tooLarge = error.code === 'LIMIT_FILE_SIZE';
-    return res.status(tooLarge ? 413 : 400).json({
-      message: tooLarge
-        ? 'Attachment must be 5 MB or smaller.'
-        : error.message || 'Unable to process attachment.',
-    });
+  upload.fields([
+    { name: 'attachment', maxCount: 1 },
+    { name: 'file', maxCount: 1 },
+  ])(req, res, (error) => {
+    const uploadedFiles = [
+      ...(req.files?.attachment || []),
+      ...(req.files?.file || []),
+    ];
+
+    if (error) {
+      uploadedFiles.forEach((f) => {
+        if (f?.path) fs.unlink(f.path, () => {});
+      });
+      if (req.file?.path) fs.unlink(req.file.path, () => {});
+      const tooLarge = error.code === 'LIMIT_FILE_SIZE';
+      const unexpectedField = error.code === 'LIMIT_UNEXPECTED_FILE';
+      return res.status(tooLarge ? 413 : 400).json({
+        message: tooLarge
+          ? 'Attachment must be 5 MB or smaller.'
+          : unexpectedField
+            ? 'Unexpected file field. Use "attachment" or "file" for your upload.'
+            : error.message || 'Unable to process attachment.',
+      });
+    }
+
+    if (uploadedFiles.length > 1) {
+      uploadedFiles.forEach((f) => {
+        if (f?.path) fs.unlink(f.path, () => {});
+      });
+      return res.status(400).json({ message: 'Upload only one attachment.' });
+    }
+
+    req.file = uploadedFiles[0] || undefined;
+    return next();
   });
 };
 

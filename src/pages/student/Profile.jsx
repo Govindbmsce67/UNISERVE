@@ -1,16 +1,22 @@
 import { useState } from 'react';
-import { Pencil, Save, X } from 'lucide-react';
+import { KeyRound, Pencil, Save, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Card, Field, PageHead } from '../../components/ui';
 import { BRANCHES, CAMPUS } from '../../data/bmsce';
 
 export default function Profile() {
-  const { user, updateStudentProfile, resetDemo } = useApp();
+  const { user, updateStudentProfile, changePassword, resetDemo, say } = useApp();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState({ cluster: user.cluster || '', section: user.section || '' });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
+  const [pwSaving, setPwSaving] = useState(false);
+  const [pwError, setPwError] = useState('');
+  const [pwMessage, setPwMessage] = useState('');
+
   const branch = BRANCHES.find((b) => b.code === user.branch);
   const rows = [
     ['Name', user.name],
@@ -43,6 +49,28 @@ export default function Profile() {
     }
     setEditing(false);
     setMessage('Cluster and section updated.');
+  };
+
+  const submitPassword = async (event) => {
+    event.preventDefault();
+    if (pwSaving) return;
+    setPwError('');
+    setPwMessage('');
+    if (pwForm.newPassword.length < 8) {
+      setPwError('New password must be at least 8 characters.');
+      return;
+    }
+    setPwSaving(true);
+    try {
+      const res = await changePassword(pwForm);
+      setPwForm({ currentPassword: '', newPassword: '' });
+      setPwMessage(res.message || 'Password updated.');
+      say('Password updated');
+    } catch (err) {
+      setPwError(err.message || 'Unable to update password.');
+    } finally {
+      setPwSaving(false);
+    }
   };
 
   return (
@@ -83,6 +111,44 @@ export default function Profile() {
           </form>
         </Card>
       )}
+
+      <Card className="section" style={{ marginTop: 20 }}>
+        <h3 style={{ marginBottom: 8, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <KeyRound size={16} /> Change password
+        </h3>
+        <form className="stack" onSubmit={submitPassword}>
+          <div className="grid c2">
+            <Field label="Current password">
+              <input
+                className="input"
+                type="password"
+                required
+                value={pwForm.currentPassword}
+                onChange={(e) => setPwForm((f) => ({ ...f, currentPassword: e.target.value }))}
+                placeholder="Current password"
+              />
+            </Field>
+            <Field label="New password">
+              <input
+                className="input"
+                type="password"
+                required
+                minLength={8}
+                value={pwForm.newPassword}
+                onChange={(e) => setPwForm((f) => ({ ...f, newPassword: e.target.value }))}
+                placeholder="At least 8 characters"
+              />
+            </Field>
+          </div>
+          {pwError && <p className="err" role="alert">{pwError}</p>}
+          {pwMessage && <p className="success small" role="status">{pwMessage}</p>}
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" type="submit" disabled={pwSaving}>
+              {pwSaving ? 'Updating…' : 'Update password'}
+            </button>
+          </div>
+        </form>
+      </Card>
 
       <div className="section">
         <h3>Demo data</h3>

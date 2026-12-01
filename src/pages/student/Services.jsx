@@ -76,7 +76,7 @@ export default function Services() {
       say(`${r.id} submitted`);
       nav('/student/requests');
     } catch (err) {
-      setErrors({ details: err.message || 'Failed to submit request.' });
+      setErrors({ form: err.message || 'Failed to submit request.' });
     } finally {
       setSubmitting(false);
     }
@@ -150,6 +150,8 @@ export default function Services() {
               {!localStorage.getItem('us_token') && <span className="small" role="status">Offline mode cannot store files. Sign in through the backend to upload.</span>}
             </Field>
           )}
+
+          {errors.form && <p className="err" role="alert">{errors.form}</p>}
 
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn primary" type="submit" disabled={submitting}>

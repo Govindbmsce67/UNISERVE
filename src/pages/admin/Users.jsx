@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, UserPlus, X } from 'lucide-react';
+import { KeyRound, Pencil, Plus, Power, Search, UserPlus, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { Card, Field, PageHead } from '../../components/ui';
+import { Card, Field, Modal, PageHead } from '../../components/ui';
 import { BRANCHES, DEPARTMENTS } from '../../data/bmsce';
 
 const freshForm = () => ({
@@ -10,7 +10,17 @@ const freshForm = () => ({
 });
 
 export default function Users() {
-  const { users, createAdminAccount, fetchAdminUsers } = useApp();
+  const {
+    user: currentUser,
+    users,
+    departments,
+    createAdminAccount,
+    updateAdminUser,
+    toggleUserStatus,
+    resetUserPassword,
+    fetchAdminUsers,
+    say,
+  } = useApp();
   const [q, setQ] = useState('');
   const [role, setRole] = useState('all');
   const [cluster, setCluster] = useState('all');
@@ -19,6 +29,16 @@ export default function Users() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState(null);
   const [form, setForm] = useState(freshForm);
+
+  const [editTarget, setEditTarget] = useState(null);
+  const [editForm, setEditForm] = useState({});
+  const [editSaving, setEditSaving] = useState(false);
+
+  const [resetTarget, setResetTarget] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [resetSaving, setResetSaving] = useState(false);
+
+  const deptOptions = departments.length ? departments : DEPARTMENTS;
   const clusters = useMemo(() => [...new Set(users.map((u) => u.cluster?.trim()).filter(Boolean))].sort(), [users]);
   const sections = useMemo(() => [...new Set(users.filter((u) => cluster === 'all' || u.cluster === cluster).map((u) => u.section?.trim()).filter(Boolean))].sort(), [users, cluster]);
   const list = users
@@ -38,15 +58,78 @@ export default function Users() {
     try {
       const result = await createAdminAccount(form);
       const label = form.role[0].toUpperCase() + form.role.slice(1);
-      setNotice({ tone: 'ok', text: result.offline
-        ? `${label} account created in this browser for ${result.user.email}. It is not shared with the database or other devices.`
-        : `${label} account created for ${result.user.email}.` });
+      setNotice({
+        tone: 'ok',
+        text: result.offline
+          ? `${label} account created in this browser for ${result.user.email}. It is not shared with the database or other devices.`
+          : `${label} account created for ${result.user.email}.`,
+      });
       setForm(freshForm());
       setShowCreate(false);
     } catch (error) {
       setNotice({ tone: 'bad', text: error.message || 'Unable to create account.' });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openEdit = (account) => {
+    setEditTarget(account);
+    setEditForm({
+      name: account.name || '',
+      email: account.email || '',
+      role: account.role || 'student',
+      usn: account.usn || '',
+      branch: account.branch || 'CS',
+      sem: account.sem || 1,
+      dept: account.dept || 'academics',
+      title: account.title || '',
+      cluster: account.cluster || '',
+      section: account.section || '',
+    });
+  };
+
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (editSaving || !editTarget) return;
+    setEditSaving(true);
+    setNotice(null);
+    try {
+      await updateAdminUser(editTarget.id, editForm);
+      setNotice({ tone: 'ok', text: `Updated account for ${editForm.name}.` });
+      setEditTarget(null);
+    } catch (error) {
+      setNotice({ tone: 'bad', text: error.message || 'Unable to update user.' });
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleToggleStatus = async (account) => {
+    setNotice(null);
+    try {
+      const nextActive = account.isActive === false;
+      await toggleUserStatus(account.id, nextActive);
+      say(nextActive ? `${account.name} reactivated` : `${account.name} deactivated`);
+    } catch (error) {
+      setNotice({ tone: 'bad', text: error.message || 'Unable to update status.' });
+    }
+  };
+
+  const submitResetPassword = async (event) => {
+    event.preventDefault();
+    if (resetSaving || !resetTarget) return;
+    setResetSaving(true);
+    setNotice(null);
+    try {
+      const res = await resetUserPassword(resetTarget.id, newPassword);
+      setNotice({ tone: 'ok', text: res.message || `Password reset for ${resetTarget.name}.` });
+      setResetTarget(null);
+      setNewPassword('');
+    } catch (error) {
+      setNotice({ tone: 'bad', text: error.message || 'Unable to reset password.' });
+    } finally {
+      setResetSaving(false);
     }
   };
 
@@ -80,7 +163,7 @@ export default function Users() {
               <Field label="Semester"><select className="select" value={form.sem} onChange={set('sem')}>{[1, 2, 3, 4, 5, 6, 7, 8].map((semester) => <option key={semester} value={semester}>{semester}</option>)}</select></Field>
             </>}
             {form.role === 'staff' && <>
-              <Field label="Department"><select className="select" required value={form.dept} onChange={set('dept')}>{DEPARTMENTS.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select></Field>
+              <Field label="Department"><select className="select" required value={form.dept} onChange={set('dept')}>{deptOptions.map((department) => <option key={department.id || department.code} value={department.id || department.code}>{department.name}</option>)}</select></Field>
               <Field label="Job title"><input className="input" value={form.title} onChange={set('title')} placeholder="Optional" /></Field>
             </>}
             {form.role === 'admin' && <Field label="Job title"><input className="input" value={form.title} onChange={set('title')} placeholder="System Administrator" /></Field>}
@@ -107,22 +190,116 @@ export default function Users() {
       </div>
       <Card flush>
         <table>
-          <thead><tr><th>Name</th><th className="hide-sm">Email</th><th>Role</th><th className="hide-sm">Cluster</th><th className="hide-sm">Section</th><th className="hide-sm">Detail</th></tr></thead>
+          <thead><tr><th>Name</th><th className="hide-sm">Email</th><th>Role</th><th className="hide-sm">Cluster</th><th className="hide-sm">Section</th><th className="hide-sm">Detail</th><th>Actions</th></tr></thead>
           <tbody>
-            {list.map((user) => (
-              <tr key={user.id}>
-                <td style={{ fontWeight: 500 }}>{user.name}</td>
-                <td className="hide-sm muted">{user.email}</td>
-                <td><span className="tag" style={{ textTransform: 'capitalize' }}>{user.role}</span></td>
-                <td className="hide-sm muted">{user.cluster || '—'}</td>
-                <td className="hide-sm muted">{user.section || '—'}</td>
-                <td className="hide-sm muted">{user.usn || DEPARTMENTS.find((department) => department.id === user.dept)?.name || user.title || '—'}</td>
-              </tr>
-            ))}
+            {list.map((account) => {
+              const isInactive = account.isActive === false;
+              const isSelf = account.id === currentUser?.id || account.email === currentUser?.email;
+              return (
+                <tr key={account.id} style={isInactive ? { opacity: 0.65 } : undefined}>
+                  <td style={{ fontWeight: 500 }}>
+                    {account.name}
+                    {isInactive && <span className="badge bad" style={{ marginLeft: 8 }}>Inactive</span>}
+                  </td>
+                  <td className="hide-sm muted">{account.email}</td>
+                  <td><span className="tag" style={{ textTransform: 'capitalize' }}>{account.role}</span></td>
+                  <td className="hide-sm muted">{account.cluster || '—'}</td>
+                  <td className="hide-sm muted">{account.section || '—'}</td>
+                  <td className="hide-sm muted">{account.usn || deptOptions.find((department) => (department.id || department.code) === account.dept)?.name || account.title || '—'}</td>
+                  <td>
+                    <div className="row wrap" style={{ gap: 6 }}>
+                      <button type="button" className="btn sm" title="Edit user" onClick={() => openEdit(account)}>
+                        <Pencil size={12} /> Edit
+                      </button>
+                      <button type="button" className="btn sm" title="Reset password" onClick={() => { setResetTarget(account); setNewPassword(''); }}>
+                        <KeyRound size={12} /> Reset
+                      </button>
+                      {!isSelf && (
+                        <button type="button" className="btn sm ghost" title={isInactive ? 'Reactivate' : 'Deactivate'} onClick={() => handleToggleStatus(account)}>
+                          <Power size={12} /> {isInactive ? 'Enable' : 'Disable'}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </Card>
-      <p className="small faint" style={{ marginTop: 12 }}>Public sign-up remains student-only. Admin account creation is restricted to this admin screen.</p>
+      <p className="small faint" style={{ marginTop: 12 }}>Public sign-up remains student-only. Admin account creation and resets are restricted to this admin screen.</p>
+
+      {editTarget && (
+        <Modal title={`Edit ${editTarget.name}`} onClose={() => setEditTarget(null)}>
+          <form className="stack" onSubmit={saveEdit}>
+            <Field label="Full name">
+              <input className="input" required value={editForm.name} onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))} />
+            </Field>
+            <Field label="Email">
+              <input className="input" type="email" required value={editForm.email} onChange={(e) => setEditForm((f) => ({ ...f, email: e.target.value }))} />
+            </Field>
+            {editForm.role === 'student' && (
+              <>
+                <Field label="USN"><input className="input" required value={editForm.usn} onChange={(e) => setEditForm((f) => ({ ...f, usn: e.target.value }))} /></Field>
+                <div className="grid c2">
+                  <Field label="Branch">
+                    <select className="select" value={editForm.branch} onChange={(e) => setEditForm((f) => ({ ...f, branch: e.target.value }))}>
+                      {BRANCHES.map((b) => <option key={b.code} value={b.code}>{b.code}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Semester">
+                    <select className="select" value={editForm.sem} onChange={(e) => setEditForm((f) => ({ ...f, sem: Number(e.target.value) }))}>
+                      {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </Field>
+                </div>
+              </>
+            )}
+            {editForm.role === 'staff' && (
+              <Field label="Department">
+                <select className="select" value={editForm.dept} onChange={(e) => setEditForm((f) => ({ ...f, dept: e.target.value }))}>
+                  {deptOptions.map((d) => <option key={d.id || d.code} value={d.id || d.code}>{d.name}</option>)}
+                </select>
+              </Field>
+            )}
+            {editForm.role !== 'student' && (
+              <Field label="Job title">
+                <input className="input" value={editForm.title} onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))} />
+              </Field>
+            )}
+            <div className="grid c2">
+              <Field label="Cluster"><input className="input" value={editForm.cluster} onChange={(e) => setEditForm((f) => ({ ...f, cluster: e.target.value }))} /></Field>
+              <Field label="Section"><input className="input" value={editForm.section} onChange={(e) => setEditForm((f) => ({ ...f, section: e.target.value }))} /></Field>
+            </div>
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn" onClick={() => setEditTarget(null)}>Cancel</button>
+              <button type="submit" className="btn primary" disabled={editSaving}>{editSaving ? 'Saving…' : 'Save changes'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {resetTarget && (
+        <Modal title={`Reset Password · ${resetTarget.name}`} onClose={() => setResetTarget(null)}>
+          <form className="stack" onSubmit={submitResetPassword}>
+            <Field label="New password (minimum 8 characters)">
+              <input
+                className="input"
+                type="password"
+                required
+                minLength={8}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Enter new password"
+              />
+            </Field>
+            <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="btn" onClick={() => setResetTarget(null)}>Cancel</button>
+              <button type="submit" className="btn primary" disabled={resetSaving}>{resetSaving ? 'Resetting…' : 'Reset password'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </>
   );
 }

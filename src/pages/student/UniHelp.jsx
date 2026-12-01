@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronUp, Check, Search, Flag, ArrowUpRight } from 'lucide-react';
+import { ChevronUp, Check, Search, Flag, Trash2, ArrowUpRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Card, PageHead, Modal, Field, Empty } from '../../components/ui';
 import { HELP_CATEGORIES, SERVICE_TYPES, timeAgo } from '../../data/bmsce';
@@ -9,7 +9,7 @@ const allServices = Object.entries(SERVICE_TYPES).flatMap(([type, g]) => g.items
 
 // Shared by students and staff. Staff replies are labelled.
 export default function UniHelp() {
-  const { user, posts, postsLoading, postsError, addPost, votePost, addAnswer, voteAnswer, acceptAnswer, say } = useApp();
+  const { user, posts, postsLoading, postsError, addPost, votePost, addAnswer, voteAnswer, acceptAnswer, reportPost, deletePost, say } = useApp();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
   const [sort, setSort] = useState('new');
@@ -157,7 +157,7 @@ export default function UniHelp() {
                       {post.accepted === a.id && <span className="accepted" style={{ marginLeft: 8 }}><Check size={13} /> Accepted</span>}
                     </div>
                     <p className="muted">{a.text}</p>
-                    {post.author === user.name && (
+                    {(post.authorId ? post.authorId === user.id : post.author === user.name) && (
                       <button className="link small" onClick={() => runAction(() => acceptAnswer(post.id, a.id))}>{post.accepted === a.id ? 'Unaccept' : 'Mark as solution'}</button>
                     )}
                   </div>
@@ -168,8 +168,32 @@ export default function UniHelp() {
             <Field label="Your answer">
               <textarea className="textarea" value={reply} onChange={(e) => setReply(e.target.value)} />
             </Field>
-            <div className="row between">
-              <button className="btn ghost sm" onClick={() => say('Reported to moderators')}><Flag size={13} /> Report</button>
+            <div className="row between wrap">
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  className="btn ghost sm"
+                  type="button"
+                  onClick={() => runAction(async () => {
+                    const res = await reportPost(post.id);
+                    say(res?.message || 'Reported to moderators');
+                  })}
+                >
+                  <Flag size={13} /> Report
+                </button>
+                {((post.authorId ? post.authorId === user.id : post.author === user.name) || user.role === 'admin') && (
+                  <button
+                    className="btn ghost sm"
+                    type="button"
+                    onClick={() => runAction(async () => {
+                      await deletePost(post.id);
+                      setOpenId(null);
+                      say('Question deleted');
+                    })}
+                  >
+                    <Trash2 size={13} /> Delete
+                  </button>
+                )}
+              </div>
               <button className="btn primary" disabled={answering} onClick={async () => {
                 if (answering || reply.trim().length < 3) return;
                 setAnswering(true);

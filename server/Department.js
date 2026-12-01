@@ -1,16 +1,1 @@
-
-const mongoose = require('mongoose');
-
-const departmentSchema = new mongoose.Schema({
-  name: {
-    type: String,
-    required: true,
-    unique: true
-  },
-  head: String,
-  description: String
-}, {
-  timestamps: true
-});
-
-module.exports = mongoose.model('Department', departmentSchema);
+module.exports = require('./models/Department');

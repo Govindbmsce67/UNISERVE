@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Bell, BellRing, CalendarPlus, Check, Edit2 } from 'lucide-react';
+import { Bell, BellRing, CalendarClock, CalendarPlus, Check, Edit2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { Card, PageHead, Modal, Field } from '../../components/ui';
-import { timeAgo } from '../../data/bmsce';
+import { Card, PageHead, Modal, Field, Empty } from '../../components/ui';
+import { fmtDate, timeAgo } from '../../data/bmsce';
 
 const OPTIONS = [
   { value: 'Available', label: 'Available', color: 'available' },
@@ -10,40 +10,104 @@ const OPTIONS = [
   { value: 'Unavailable', label: 'Unavailable', color: 'unavailable' },
 ];
 
+const APT_TONE = {
+  Pending: 'warn',
+  Confirmed: 'info',
+  Completed: 'ok',
+  Cancelled: 'bad',
+};
+
 export default function Availability({ manage }) {
-  const { availability, setOffice, say } = useApp();
+  const {
+    availability,
+    appointments,
+    appointmentsLoading,
+    setOffice,
+    toggleWatchOffice,
+    createAppointment,
+    updateAppointment,
+    say,
+  } = useApp();
   const [filter, setFilter] = useState('All');
-  const [watch, setWatch] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('us_watch') || '[]'); } catch { return []; }
-  });
+  const [watchBusy, setWatchBusy] = useState('');
   const [book, setBook] = useState(null);
   const [slot, setSlot] = useState('');
   const [reason, setReason] = useState('');
+  const [booking, setBooking] = useState(false);
+  const [bookError, setBookError] = useState('');
   const [editingNote, setEditingNote] = useState(null);
   const [noteText, setNoteText] = useState('');
+  const [nextWindowText, setNextWindowText] = useState('');
+  const [aptNoteId, setAptNoteId] = useState('');
+  const [aptNoteText, setAptNoteText] = useState('');
+  const [aptBusy, setAptBusy] = useState('');
 
-  const toggleWatch = (id) => {
-    const next = watch.includes(id) ? watch.filter((x) => x !== id) : [...watch, id];
-    setWatch(next);
-    try { localStorage.setItem('us_watch', JSON.stringify(next)); } catch { /* ignore */ }
-    say(next.includes(id) ? 'Subscribed to office updates' : 'Notification turned off');
+  const handleToggleWatch = async (id) => {
+    if (watchBusy) return;
+    setWatchBusy(id);
+    try {
+      const subscribed = await toggleWatchOffice(id);
+      say(subscribed ? 'Subscribed to office updates' : 'Notification turned off');
+    } catch (err) {
+      say(err.message || 'Unable to update subscription');
+    } finally {
+      setWatchBusy('');
+    }
   };
 
-  const confirm = () => {
-    if (!slot || reason.trim().length < 5) return say('Choose a time and add a reason');
-    say(`Appointment requested with ${book.name}`);
-    setBook(null); setSlot(''); setReason('');
+  const confirm = async () => {
+    if (booking) return;
+    if (!slot || reason.trim().length < 5) {
+      setBookError('Choose a time slot and enter at least 5 characters for your reason.');
+      return;
+    }
+    setBooking(true);
+    setBookError('');
+    try {
+      const created = await createAppointment({ officeId: book.id, slot, reason: reason.trim() });
+      say(`Appointment ${created.id} requested with ${book.name}`);
+      setBook(null);
+      setSlot('');
+      setReason('');
+    } catch (err) {
+      setBookError(err.message || 'Unable to book appointment.');
+    } finally {
+      setBooking(false);
+    }
   };
 
-  const handleUpdateStatus = (officeId, officeName, status) => {
-    setOffice(officeId, { status });
-    say(`${officeName} is now ${status}`);
+  const handleUpdateStatus = async (officeId, officeName, status) => {
+    try {
+      await setOffice(officeId, { status });
+      say(`${officeName} is now ${status}`);
+    } catch (err) {
+      say(err.message || 'Unable to update availability');
+    }
   };
 
-  const handleSaveNote = (officeId, officeName) => {
-    setOffice(officeId, { note: noteText });
-    say(`Note updated for ${officeName}`);
-    setEditingNote(null);
+  const handleSaveNote = async (officeId, officeName) => {
+    try {
+      await setOffice(officeId, { note: noteText, next: nextWindowText.trim() || null });
+      say(`Details updated for ${officeName}`);
+      setEditingNote(null);
+    } catch (err) {
+      say(err.message || 'Unable to update note');
+    }
+  };
+
+  const handleAppointmentUpdate = async (aptId, status, staffNote) => {
+    if (aptBusy) return;
+    setAptBusy(aptId);
+    try {
+      await updateAppointment(aptId, { status, ...(staffNote !== undefined ? { staffNote } : {}) });
+      say(`Appointment ${aptId} marked ${status.toLowerCase()}`);
+      setAptNoteId('');
+      setAptNoteText('');
+    } catch (err) {
+      say(err.message || 'Unable to update appointment');
+    } finally {
+      setAptBusy('');
+    }
   };
 
   const filtered = availability.filter((o) => {
@@ -59,7 +123,7 @@ export default function Availability({ manage }) {
     <>
       <PageHead
         title="Office Availability"
-        sub={manage ? 'Update your department status in real-time to guide students.' : 'Live status of campus service offices before you walk across campus.'}
+        sub={manage ? 'Update department status in real-time and manage student appointment requests.' : 'Live status of campus service offices before you walk across campus.'}
       />
 
       {/* Filter Tabs with Live Status Counters */}
@@ -140,25 +204,33 @@ export default function Availability({ manage }) {
                         onClick={() => {
                           setEditingNote(o.id);
                           setNoteText(o.note || '');
+                          setNextWindowText(o.next || '');
                         }}
                       >
-                        <Edit2 size={12} /> {o.note ? 'Edit Note' : 'Add Note'}
+                        <Edit2 size={12} /> {o.note ? 'Edit Note / Window' : 'Add Note / Window'}
                       </button>
                     </div>
 
-                    {/* Inline Note Editor for Staff */}
+                    {/* Inline Note & Next Window Editor for Staff */}
                     {editingNote === o.id && (
-                      <div className="row" style={{ marginTop: 8, gap: 8, maxWidth: 420 }}>
+                      <div className="row wrap" style={{ marginTop: 8, gap: 8, maxWidth: 640 }}>
                         <input
                           className="input"
-                          style={{ padding: '6px 10px', fontSize: '0.82rem' }}
-                          placeholder="e.g. Back in 30 mins, in seminar room"
+                          style={{ padding: '6px 10px', fontSize: '0.82rem', flex: 1, minWidth: 180 }}
+                          placeholder="Note (e.g. Back in 30 mins)"
                           value={noteText}
                           onChange={(e) => setNoteText(e.target.value)}
                           autoFocus
                         />
-                        <button className="btn sm primary" onClick={() => handleSaveNote(o.id, o.name)}>Save</button>
-                        <button className="btn sm ghost" onClick={() => setEditingNote(null)}>Cancel</button>
+                        <input
+                          className="input"
+                          style={{ padding: '6px 10px', fontSize: '0.82rem', flex: 1, minWidth: 160 }}
+                          placeholder="Next window (e.g. Today, 3:30 PM)"
+                          value={nextWindowText}
+                          onChange={(e) => setNextWindowText(e.target.value)}
+                        />
+                        <button className="btn sm primary" type="button" onClick={() => handleSaveNote(o.id, o.name)}>Save</button>
+                        <button className="btn sm ghost" type="button" onClick={() => setEditingNote(null)}>Cancel</button>
                       </div>
                     )}
                   </div>
@@ -167,13 +239,14 @@ export default function Availability({ manage }) {
                   <div className="row" style={{ marginTop: 12, gap: 8 }}>
                     <button
                       type="button"
-                      className={`btn sm ${watch.includes(o.id) ? 'primary' : ''}`}
-                      onClick={() => toggleWatch(o.id)}
+                      className={`btn sm ${o.watching ? 'primary' : ''}`}
+                      disabled={watchBusy === o.id}
+                      onClick={() => handleToggleWatch(o.id)}
                     >
-                      {watch.includes(o.id) ? <BellRing size={14} /> : <Bell size={14} />}
-                      {watch.includes(o.id) ? 'Subscribed' : 'Notify on change'}
+                      {o.watching ? <BellRing size={14} /> : <Bell size={14} />}
+                      {o.watching ? 'Subscribed' : 'Notify on change'}
                     </button>
-                    <button type="button" className="btn sm" onClick={() => setBook(o)}>
+                    <button type="button" className="btn sm" onClick={() => { setBook(o); setBookError(''); }}>
                       <CalendarPlus size={14} /> Book Appointment
                     </button>
                   </div>
@@ -183,6 +256,115 @@ export default function Availability({ manage }) {
           );
         })}
       </Card>
+
+      {/* Appointments Section */}
+      <div className="section" style={{ marginTop: 28 }}>
+        <div className="row between" style={{ marginBottom: 12 }}>
+          <div>
+            <h2 style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <CalendarClock size={18} />
+              {manage ? 'Student Appointments' : 'My Appointments'}
+            </h2>
+            <p className="small muted" style={{ marginTop: 4 }}>
+              {manage ? 'Confirm, complete, or cancel scheduled office visits.' : 'Track your scheduled campus office slots.'}
+            </p>
+          </div>
+        </div>
+
+        <Card flush className="list">
+          {appointmentsLoading ? (
+            <Empty text="Loading appointments..." />
+          ) : appointments.length === 0 ? (
+            <Empty text={manage ? 'No student appointments booked yet.' : 'You have no booked appointments yet.'} />
+          ) : (
+            appointments.map((apt) => (
+              <div className="item" key={apt.id} style={{ alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+                <div className="grow">
+                  <div className="row wrap" style={{ gap: 8 }}>
+                    <span className="mono small faint">{apt.id}</span>
+                    <strong>{apt.officeName}</strong>
+                    <span className={`badge ${APT_TONE[apt.status] || ''}`}>{apt.status}</span>
+                  </div>
+                  <div className="small muted" style={{ marginTop: 4 }}>
+                    Slot: <strong>{apt.slot}</strong>
+                    {manage && apt.studentName ? ` · ${apt.studentName}${apt.usn ? ` (${apt.usn})` : ''}` : ''}
+                    {apt.createdAt ? ` · Requested ${fmtDate(apt.createdAt)}` : ''}
+                  </div>
+                  <div className="small" style={{ marginTop: 4 }}>{apt.reason}</div>
+                  {apt.staffNote && <div className="small faint" style={{ marginTop: 4 }}>Office note: {apt.staffNote}</div>}
+
+                  {manage && aptNoteId === apt.id && (
+                    <div className="row wrap" style={{ marginTop: 8, gap: 8 }}>
+                      <input
+                        className="input"
+                        style={{ maxWidth: 320, padding: '6px 10px', fontSize: '0.82rem' }}
+                        placeholder="Optional note for student"
+                        value={aptNoteText}
+                        onChange={(e) => setAptNoteText(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn sm primary"
+                        disabled={aptBusy === apt.id}
+                        onClick={() => handleAppointmentUpdate(apt.id, 'Confirmed', aptNoteText)}
+                      >
+                        Confirm with note
+                      </button>
+                      <button type="button" className="btn sm ghost" onClick={() => setAptNoteId('')}>Cancel</button>
+                    </div>
+                  )}
+                </div>
+
+                {manage ? (
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    {apt.status === 'Pending' && (
+                      <button
+                        type="button"
+                        className="btn sm primary"
+                        disabled={aptBusy === apt.id}
+                        onClick={() => { setAptNoteId(apt.id); setAptNoteText(apt.staffNote || ''); }}
+                      >
+                        <Check size={13} /> Confirm
+                      </button>
+                    )}
+                    {['Pending', 'Confirmed'].includes(apt.status) && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn sm"
+                          disabled={aptBusy === apt.id}
+                          onClick={() => handleAppointmentUpdate(apt.id, 'Completed')}
+                        >
+                          Complete
+                        </button>
+                        <button
+                          type="button"
+                          className="btn sm ghost"
+                          disabled={aptBusy === apt.id}
+                          onClick={() => handleAppointmentUpdate(apt.id, 'Cancelled')}
+                        >
+                          <X size={13} /> Cancel
+                        </button>
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  ['Pending', 'Confirmed'].includes(apt.status) && (
+                    <button
+                      type="button"
+                      className="btn sm ghost"
+                      disabled={aptBusy === apt.id}
+                      onClick={() => handleAppointmentUpdate(apt.id, 'Cancelled')}
+                    >
+                      <X size={13} /> Cancel
+                    </button>
+                  )
+                )}
+              </div>
+            ))
+          )}
+        </Card>
+      </div>
 
       {/* Appointment Booking Modal */}
       {book && (
@@ -204,10 +386,13 @@ export default function Availability({ manage }) {
                 onChange={(e) => setReason(e.target.value)}
               />
             </Field>
+            {bookError && <p className="small" role="alert" style={{ color: 'var(--bad, #b91c1c)' }}>{bookError}</p>}
             <p className="small faint">
-              You will receive a notification if the office updates their availability before your scheduled slot.
+              You will receive a notification if the office updates their availability or confirms your slot.
             </p>
-            <button className="btn primary" onClick={confirm}>Confirm Request</button>
+            <button className="btn primary" type="button" onClick={confirm} disabled={booking}>
+              {booking ? 'Booking...' : 'Confirm Request'}
+            </button>
           </div>
         </Modal>
       )}

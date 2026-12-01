@@ -1,4 +1,3 @@
-
 const express = require('express');
 const mongoose = require('mongoose');
 const fs = require('fs');
@@ -9,64 +8,39 @@ const Request = require('../models/Request');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
 const authMiddleware = require('../middleware/authMiddleware');
+const {
+  SERVICE_ITEMS,
+  ALLOWED_DEPARTMENTS,
+  ALLOWED_LOCATIONS,
+  ALLOWED_STATUSES,
+} = require('../config/constants');
 
 const router = express.Router();
 
-const requireStudent = (req, res, next) => {
-  if (req.user.role !== 'student') {
-    return res.status(403).json({ message: 'Only students can submit service requests.' });
-  }
-  next();
-};
+const requireStudent = authMiddleware.requireRole('student');
 
-const SERVICE_ITEMS = {
-  document: {
-    bonafide: { title: 'Bonafide certificate', dept: 'academics' },
-    study: { title: 'Study / conduct certificate', dept: 'academics' },
-    marks: { title: 'Marks card copy', dept: 'exam' },
-    transcript: { title: 'Transcript', dept: 'exam' },
-    feereceipt: { title: 'Fee receipt (duplicate)', dept: 'accounts' },
-    docverify: { title: 'Original document verification', dept: 'academics' },
-  },
-  service: {
-    idcard: { title: 'ID card reissue', dept: 'students' },
-    nodues: { title: 'Library no-dues', dept: 'library' },
-    hostelchange: { title: 'Hostel room change', dept: 'hostel' },
-    busfee: { title: 'Bus pass / transport', dept: 'students' },
-    placecert: { title: 'Placement documents', dept: 'placement' },
-  },
-  complaint: {
-    academic: { title: 'Academic complaint', dept: 'academics' },
-    hostelc: { title: 'Hostel complaint', dept: 'hostel' },
-    fees: { title: 'Fee / accounts query', dept: 'accounts' },
-    general: { title: 'General grievance', dept: 'students' },
-  },
-  maintenance: {
-    classroom: { title: 'Classroom / lab fault', dept: 'estate' },
-    hostelm: { title: 'Hostel maintenance', dept: 'estate' },
-    washroom: { title: 'Washroom / water', dept: 'estate' },
-    wifi: { title: 'Wi-Fi / network', dept: 'estate' },
-  },
-};
-const ALLOWED_DEPARTMENTS = [
-  'exam', 'accounts', 'library', 'hostel', 'placement', 'estate',
-  'academics', 'students', 'hod-cse',
-];
-const ALLOWED_LOCATIONS = [
-  'Main Block', 'CSE Block', 'ISE Block', 'Library', 'Auditorium',
-  'Canteen', 'Boys Hostel', 'Girls Hostel', 'Sports Ground', 'Other',
-];
-
-// HELPER: FIND A REQUEST BY ITS UNISERVE ID
+// HELPER: FIND A REQUEST BY ITS UNISERVE ID OR OBJECT ID
 const findRequest = (id, filter = {}) => {
   if (id.startsWith('UNI-')) {
     return Request.findOne({ requestId: id, ...filter });
   }
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return Promise.resolve(null);
+  }
+  return Request.findOne({ _id: id, ...filter });
+};
 
-  return Request.findOne({
-    _id: id,
-    ...filter,
-  });
+// Generate next unique UNI-XXXX ID safely without countDocuments collisions
+const generateNextRequestId = async () => {
+  const latest = await Request.find({ requestId: /^UNI-\d+$/ })
+    .select('requestId')
+    .lean();
+  let maxNum = 1045;
+  for (const r of latest) {
+    const n = parseInt(r.requestId.replace('UNI-', ''), 10);
+    if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+  }
+  return `UNI-${maxNum + 1}`;
 };
 
 // Notify request stakeholders through the existing per-user notification model.
@@ -79,7 +53,7 @@ const notifyRequestStakeholders = async (request, {
   try {
     const recipients = new Map();
     const add = (userId, text) => {
-      if (userId && text) recipients.set(String(userId), { userId, text });
+      if (userId && text) recipients.set(String(userId), { userId, text, type: 'request', link: `/requests/${request.requestId}` });
     };
 
     if (studentText) add(request.studentId, studentText);
@@ -100,21 +74,11 @@ const notifyRequestStakeholders = async (request, {
     console.error('Request notification error:', error);
   }
 };
+
 // CREATE A NEW SERVICE REQUEST
 router.post('/', authMiddleware, requireStudent, parseRequestUpload, verifyRequestUpload, async (req, res) => {
   try {
-    const {
-      type,
-      item,
-      details,
-      location,
-    } = req.body || {};
-
-    if (req.user.role !== 'student') {
-      return res.status(403).json({
-        message: 'Only students can submit service requests.',
-      });
-    }
+    const { type, item, details, location } = req.body || {};
 
     const selectedService = SERVICE_ITEMS[type]?.[item];
     const validDetails = typeof details === 'string' && details.trim().length >= 10;
@@ -134,38 +98,45 @@ router.post('/', authMiddleware, requireStudent, parseRequestUpload, verifyReque
       });
     }
 
-    const requestCount = await Request.countDocuments();
-
-    const request = await Request.create({
-      requestId: `UNI-${1041 + requestCount}`,
-      type,
-      item,
-      title: selectedService.title,
-      dept: selectedService.dept,
-      studentId: req.user.id,
-      details: details.trim(),
-      attachments: req.file ? [{
-        originalName: path.basename(req.file.originalname),
-        storageName: req.file.filename,
-        mimeType: req.file.mimetype,
-        size: req.file.size,
-      }] : [],
-      location,
-      status: 'Assigned',
-
-      timeline: [
-        {
-          status: 'Submitted',
-          by: 'Student',
-          note: 'Request submitted successfully.',
-        },
-        {
+    let request;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const requestId = await generateNextRequestId();
+      try {
+        request = await Request.create({
+          requestId,
+          type,
+          item,
+          title: selectedService.title,
+          dept: selectedService.dept,
+          studentId: req.user.id,
+          details: details.trim(),
+          attachments: req.file ? [{
+            originalName: path.basename(req.file.originalname),
+            storageName: req.file.filename,
+            mimeType: req.file.mimetype,
+            size: req.file.size,
+          }] : [],
+          location,
           status: 'Assigned',
-          by: 'UniServe',
-          note: 'Request sent to the department.',
-        },
-      ],
-    });
+          timeline: [
+            {
+              status: 'Submitted',
+              by: 'Student',
+              note: 'Request submitted successfully.',
+            },
+            {
+              status: 'Assigned',
+              by: 'UniServe',
+              note: 'Request sent to the department.',
+            },
+          ],
+        });
+        break;
+      } catch (err) {
+        if (err?.code === 11000 && attempt < 4) continue;
+        throw err;
+      }
+    }
 
     await notifyRequestStakeholders(request, {
       studentText: `${request.requestId} submitted and sent to the department.`,
@@ -173,23 +144,24 @@ router.post('/', authMiddleware, requireStudent, parseRequestUpload, verifyReque
       adminText: `New service request ${request.requestId} was submitted.`,
     });
 
-    res.status(201).json({
-      message: 'Service request created successfully!',
-      request,
-    });
+    const populated = await Request.findById(request._id)
+      .populate('studentId', 'name email usn')
+      .populate('assignee', 'name email');
 
+    return res.status(201).json({
+      message: 'Service request created successfully!',
+      request: populated,
+    });
   } catch (error) {
     if (req.file) fs.unlink(req.file.path, () => {});
     console.error('Create request error:', error);
-
-    res.status(500).json({
+    return res.status(500).json({
       message: 'Failed to create request.',
     });
   }
 });
 
-
-// GET ALL REQUESTS FOR STAFF AND ADMIN
+// GET ALL REQUESTS FOR STAFF AND ADMIN (with optional query filters)
 router.get('/', authMiddleware, async (req, res) => {
   try {
     if (!['staff', 'admin'].includes(req.user.role)) {
@@ -198,36 +170,35 @@ router.get('/', authMiddleware, async (req, res) => {
       });
     }
 
-    let filter = {};
-
-    // STAFF CAN ONLY ACCESS THEIR OWN DEPARTMENT
+    const filter = {};
     if (req.user.role === 'staff') {
       const staff = await User.findById(req.user.id).select('dept');
-
       if (!staff || !staff.dept) {
         return res.status(403).json({
           message: 'No department is assigned to this staff account.',
         });
       }
-
       filter.dept = staff.dept;
+    } else if (req.query.dept && req.query.dept !== 'all') {
+      filter.dept = req.query.dept;
     }
 
+    if (req.query.status && req.query.status !== 'All') filter.status = req.query.status;
+    if (req.query.type && req.query.type !== 'all') filter.type = req.query.type;
+
     const requests = await Request.find(filter)
+      .sort({ createdAt: -1 })
       .populate('studentId', 'name email usn')
       .populate('assignee', 'name email');
 
-    res.json(requests);
-
+    return res.json(requests);
   } catch (error) {
     console.error('Fetch requests error:', error);
-
-    res.status(500).json({
+    return res.status(500).json({
       message: 'Failed to fetch requests.',
     });
   }
 });
-
 
 // GET LOGGED-IN STUDENT'S REQUESTS
 router.get('/student/:studentId', authMiddleware, async (req, res) => {
@@ -238,23 +209,50 @@ router.get('/student/:studentId', authMiddleware, async (req, res) => {
       });
     }
 
-    const studentId = req.user.id;
-
-    const requests = await Request.find({ studentId })
+    const requests = await Request.find({ studentId: req.user.id })
+      .sort({ createdAt: -1 })
       .populate('studentId', 'name email usn')
       .populate('assignee', 'name email');
 
-    res.json(requests);
-
+    return res.json(requests);
   } catch (error) {
     console.error('Fetch student requests error:', error);
-
-    res.status(500).json({
+    return res.status(500).json({
       message: 'Failed to fetch requests.',
     });
   }
 });
 
+// GET A SINGLE REQUEST BY ID (UNI-XXXX or _id)
+router.get('/:id', authMiddleware, async (req, res) => {
+  try {
+    const filter = {};
+    if (req.user.role === 'student') {
+      filter.studentId = req.user.id;
+    } else if (req.user.role === 'staff') {
+      const staff = await User.findById(req.user.id).select('dept');
+      if (!staff?.dept) {
+        return res.status(403).json({ message: 'No department is assigned to this staff account.' });
+      }
+      filter.dept = staff.dept;
+    } else if (req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'You are not authorized to view this request.' });
+    }
+
+    const request = await findRequest(req.params.id, filter)
+      .populate('studentId', 'name email usn')
+      .populate('assignee', 'name email');
+
+    if (!request) {
+      return res.status(404).json({ message: 'Request not found.' });
+    }
+
+    return res.json(request);
+  } catch (error) {
+    console.error('Fetch single request error:', error);
+    return res.status(500).json({ message: 'Failed to fetch request.' });
+  }
+});
 
 // DOWNLOAD A REQUEST ATTACHMENT WITH ROLE-BASED ACCESS CHECKS
 router.get('/:id/attachment', authMiddleware, async (req, res) => {
@@ -283,6 +281,7 @@ router.get('/:id/attachment', authMiddleware, async (req, res) => {
     return res.status(500).json({ message: 'Unable to download attachment.' });
   }
 });
+
 // UPDATE REQUEST STATUS, COMMENTS, DEPARTMENT OR ASSIGNEE
 router.patch('/:id', authMiddleware, async (req, res) => {
   try {
@@ -292,22 +291,9 @@ router.patch('/:id', authMiddleware, async (req, res) => {
       });
     }
 
-    const {
-      status,
-      comment,
-      dept,
-      assignee,
-    } = req.body;
+    const { status, comment, dept, assignee } = req.body;
 
-    const allowedStatuses = [
-      'Submitted',
-      'Assigned',
-      'In review',
-      'Resolved',
-      'Rejected',
-    ];
-
-    if (status && !allowedStatuses.includes(status)) {
+    if (status && !ALLOWED_STATUSES.includes(status)) {
       return res.status(400).json({
         message: 'Invalid request status.',
       });
@@ -321,23 +307,18 @@ router.patch('/:id', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'Invalid request department.' });
     }
 
-    // STAFF CAN ONLY UPDATE REQUESTS FROM THEIR OWN DEPARTMENT
-    let filter = {};
-
+    const filter = {};
     if (req.user.role === 'staff') {
       const staff = await User.findById(req.user.id).select('dept');
-
       if (!staff || !staff.dept) {
         return res.status(403).json({
           message: 'No department is assigned to this staff account.',
         });
       }
-
       filter.dept = staff.dept;
     }
 
     const request = await findRequest(req.params.id, filter);
-
     if (!request) {
       return res.status(404).json({
         message: 'Request not found or you are not authorized to update it.',
@@ -350,40 +331,37 @@ router.patch('/:id', authMiddleware, async (req, res) => {
     const previousStatus = request.status;
     const previousDept = request.dept;
     const previousAssignee = String(request.assignee || '');
+    const trimmedComment = typeof comment === 'string' ? comment.trim() : '';
 
     let notificationMessage = '';
 
     // CHANGE STATUS
     if (status && status !== request.status) {
       request.status = status;
-
       request.timeline.push({
         status,
         at: now,
         by: actorName,
-        note: comment?.trim() || '',
+        note: trimmedComment,
       });
-
-      notificationMessage =
-        `${request.requestId} is now ${status.toLowerCase()}.`;
+      notificationMessage = `${request.requestId} is now ${status.toLowerCase()}.`;
     }
 
-    // ADD A NOTE
-    if (comment?.trim() && !status) {
+    // ADD COMMENT (even when status also changed!)
+    if (trimmedComment) {
       request.comments.push({
         by: actorName,
-        text: comment.trim(),
+        text: trimmedComment,
         at: now,
       });
-
-      notificationMessage =
-        `New note on ${request.requestId}.`;
+      if (!notificationMessage) {
+        notificationMessage = `New note on ${request.requestId}.`;
+      }
     }
 
     // CHANGE DEPARTMENT
     if (dept && dept !== request.dept) {
       request.dept = dept;
-
       request.timeline.push({
         status: request.status,
         at: now,
@@ -397,14 +375,12 @@ router.patch('/:id', authMiddleware, async (req, res) => {
           request.assignee = null;
         }
       }
-
-      notificationMessage =
-        `${request.requestId} has been passed to another office.`;
+      notificationMessage = `${request.requestId} has been passed to another office.`;
     }
 
     // ASSIGN REQUEST TO AN ACTIVE STAFF MEMBER IN THE REQUEST DEPARTMENT
     if (assignee !== undefined) {
-      if (assignee === null) {
+      if (assignee === null || assignee === '') {
         request.assignee = null;
       } else {
         if (!mongoose.Types.ObjectId.isValid(assignee)) {
@@ -427,7 +403,7 @@ router.patch('/:id', authMiddleware, async (req, res) => {
     const statusChanged = request.status !== previousStatus;
     const departmentChanged = request.dept !== previousDept;
     const assignmentChanged = String(request.assignee || '') !== previousAssignee;
-    const hasComment = Boolean(comment?.trim());
+    const hasComment = Boolean(trimmedComment);
     const requestChanged = statusChanged || departmentChanged || assignmentChanged || hasComment;
     const updateText = notificationMessage || `${request.requestId} was updated by ${actorName}.`;
 
@@ -444,15 +420,13 @@ router.patch('/:id', authMiddleware, async (req, res) => {
       .populate('studentId', 'name email usn')
       .populate('assignee', 'name email');
 
-    res.json({
+    return res.json({
       message: 'Request updated successfully!',
       request: updatedRequest,
     });
-
   } catch (error) {
     console.error('Update request error:', error);
-
-    res.status(500).json({
+    return res.status(500).json({
       message: 'Failed to update request.',
       error: error.message,
     });
