@@ -6,8 +6,9 @@ import Sidebar from '../components/Sidebar';
 // One layout used by all three roles; only the links differ.
 export default function AppLayout({ links }) {
   const [open, setOpen] = useState(false);
+  const studentTheme = links[0]?.to === '/student';
   return (
-    <div className="shell">
+    <div className={`shell${studentTheme ? ' student-shell' : ''}`}>
       <Sidebar links={links} open={open} onNavigate={() => setOpen(false)} />
       <div className="main">
         <div className="topbar">

@@ -45,6 +45,16 @@ const userSchema = new mongoose.Schema({
     type: Number
   },
 
+  cluster: {
+    type: String,
+    trim: true
+  },
+
+  section: {
+    type: String,
+    trim: true
+  },
+
   // Staff and department information
   dept: {
     type: String

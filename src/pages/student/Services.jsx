@@ -1,9 +1,31 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Upload } from 'lucide-react';
+import { FileText, Upload } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Card, PageHead, Field } from '../../components/ui';
 import { SERVICE_TYPES, DEPARTMENTS, LOCATIONS } from '../../data/bmsce';
+
+const REQUEST_GUIDANCE = {
+  bonafide: { documents: ['USN or college ID details', 'Purpose proof if relevant, such as a scholarship or bank request'], details: 'State the purpose and any submission deadline.' },
+  study: { documents: ['USN or college ID details', 'Purpose or receiving institution details'], details: 'Specify whether you need a study or conduct certificate and its recipient if applicable.' },
+  marks: { documents: ['USN or college ID details', 'Examination, semester, and academic year'], details: 'Mention which marks card copy you need.' },
+  transcript: { documents: ['USN or college ID details', 'Semester range and destination or recipient'], details: 'List the semesters needed and any submission deadline.' },
+  feereceipt: { documents: ['USN or college ID details', 'Fee type, academic year, and transaction reference if available'], details: 'Include the payment date or reference if you have it.' },
+  docverify: { documents: ['A clear copy of the document for verification', 'Keep the original available if the office requests it'], details: 'Name the document, issuing authority, and what needs verification.' },
+  idcard: { documents: ['USN or college ID details', 'Recent photo if the office requests one'], details: 'Explain whether the card was lost, damaged, or needs a correction.' },
+  nodues: { documents: ['USN or library card details', 'Return or dues-clearance proof, if available'], details: 'Include any relevant book return or dues information.' },
+  hostelchange: { documents: ['USN or hostel ID details', 'Current room and preferred room or block'], details: 'Explain the reason for the requested room change.' },
+  busfee: { documents: ['USN or college ID details', 'Route and pass period details'], details: 'Include any existing pass details or fee reference.' },
+  placecert: { documents: ['USN or college ID details', 'Offer or placement-drive information, if applicable'], details: 'Name the certificate and include the company or drive deadline.' },
+  academic: { documents: [], details: 'Include the course or exam, semester, relevant dates, and office involved.' },
+  hostelc: { documents: [], details: 'Include the hostel block and room, when the issue occurred, and any earlier report number.' },
+  fees: { documents: [], details: 'Include the fee type, academic year, transaction reference, and payment date if known.' },
+  general: { documents: [], details: 'Include the relevant office, date, and any earlier request number if available.' },
+  classroom: { documents: [], details: 'Include the block, room or lab, and the affected equipment.' },
+  hostelm: { documents: [], details: 'Include the hostel block and room, and describe the maintenance issue.' },
+  washroom: { documents: [], details: 'Include the building, floor, and nearest room or landmark.' },
+  wifi: { documents: [], details: 'Include the location, network or device affected, and approximate time of the issue.' },
+};
 
 export default function Services() {
   const { createRequest, say } = useApp();
@@ -72,19 +94,39 @@ export default function Services() {
 
       <Card>
         <form className="stack" onSubmit={submit} noValidate>
-          <Field label="What do you need?" error={errors.item}>
-            <select className={`select ${errors.item ? 'invalid' : ''}`} value={item} onChange={(e) => { setItem(e.target.value); setFile(null); setErrors((current) => ({ ...current, file: '' })); }}>
-              <option value="">Select…</option>
-              {group.items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-            </select>
-          </Field>
+          <div className="service-request-box">
+            <Field label="What do you need?" error={errors.item}>
+              <select className={`select ${errors.item ? 'invalid' : ''}`} value={item} onChange={(e) => { setItem(e.target.value); setFile(null); setErrors((current) => ({ ...current, file: '' })); }} aria-describedby={selected ? 'service-request-guidance' : undefined}>
+                <option value="">Select…</option>
+                {group.items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+              </select>
+            </Field>
 
-          {selected && (
-            <div className="small muted">
-              <p>Goes to <strong>{dept?.name}</strong>. Usual turnaround: {selected.days} working days.</p>
-              <p style={{ marginTop: 4 }}><strong>Documents:</strong> {type === 'document' ? 'Attach the document to be verified or processed.' : type === 'service' ? 'No document is required; a supporting file is optional.' : 'No document is required for this request type.'}</p>
-            </div>
-          )}
+            {selected ? (
+              <div id="service-request-guidance" className="service-request-guidance" aria-live="polite">
+                <div className="service-guidance-title"><span><FileText size={16} /></span><div><small>DOCUMENT CHECKLIST</small><strong>{selected.name}</strong></div></div>
+                <div className="service-guidance-grid">
+                  <div className="service-guidance-item">
+                    <span className="service-guidance-label">Documents to have ready</span>
+                    <ul className="service-guidance-list">
+                      {type === 'document' && <li><strong>Required upload:</strong> the document you want verified.</li>}
+                      {type === 'service' && <li>No mandatory file. A supporting file is optional.</li>}
+                      {!['document', 'service'].includes(type) && <li>No supporting document is required.</li>}
+                      {(REQUEST_GUIDANCE[selected.id]?.documents || []).map((document) => <li key={document}>{document}</li>)}
+                    </ul>
+                  </div>
+                  <div className="service-guidance-item">
+                    <span className="service-guidance-label">Include in details</span>
+                    <p>{REQUEST_GUIDANCE[selected.id]?.details || 'Describe what you need and add any relevant date, reference number, or location.'}</p>
+                  </div>
+                </div>
+                <div className="service-guidance-footer">Typical checklist only. Requirements can vary by office; confirm if you are unsure.</div>
+                <p className="small muted service-route-note">Goes to <strong>{dept?.name}</strong> · usual turnaround {selected.days} working days</p>
+              </div>
+            ) : (
+              <p className="service-picker-hint">Choose a request to see its document and detail checklist.</p>
+            )}
+          </div>
 
           {type === 'maintenance' && (
             <Field label="Location">
@@ -105,7 +147,7 @@ export default function Services() {
                 <input type="file" hidden accept=".pdf,.jpg,.jpeg,.png" onChange={handleFileChange} />
               </label>
               <span className="small faint">PDF, JPG or PNG, up to 5 MB. Files are stored on the UniServe server.</span>
-              {!localStorage.getItem('us_token') && <span className="small" role="status">Offline demo mode cannot store files. Sign in through the backend to upload.</span>}
+              {!localStorage.getItem('us_token') && <span className="small" role="status">Offline mode cannot store files. Sign in through the backend to upload.</span>}
             </Field>
           )}
 

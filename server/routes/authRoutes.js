@@ -3,6 +3,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const authMiddleware = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
@@ -13,7 +14,7 @@ const router = express.Router();
 
 router.post('/register', async (req, res) => {
   try {
-    const { name, email, password, usn, branch, sem } = req.body;
+    const { name, email, password, usn, branch, sem, cluster, section } = req.body;
 
     if (!name || !email || !password || !usn) {
       return res.status(400).json({
@@ -52,6 +53,8 @@ router.post('/register', async (req, res) => {
       usn: normalizedUSN,
       branch,
       sem,
+      cluster: cluster?.trim(),
+      section: section?.trim(),
       role: 'student',
       isActive: true
     });
@@ -77,7 +80,9 @@ router.post('/register', async (req, res) => {
         usn: user.usn,
         role: user.role,
         branch: user.branch,
-        sem: user.sem
+        sem: user.sem,
+        cluster: user.cluster,
+        section: user.section
       }
     });
 
@@ -160,6 +165,8 @@ router.post('/login', async (req, res) => {
         role: user.role,
         branch: user.branch,
         sem: user.sem,
+        cluster: user.cluster,
+        section: user.section,
         dept: user.dept,
         title: user.title
       }
@@ -171,6 +178,54 @@ router.post('/login', async (req, res) => {
     res.status(500).json({
       message: 'Login failed.'
     });
+  }
+});
+
+// ==========================================
+// UPDATE STUDENT PROFILE
+// PATCH /api/auth/profile
+// ==========================================
+router.patch('/profile', authMiddleware, async (req, res) => {
+  try {
+    if (req.user.role !== 'student') {
+      return res.status(403).json({ message: 'Only students can update these profile fields.' });
+    }
+
+    const { cluster, section } = req.body;
+    if (typeof cluster !== 'string' || typeof section !== 'string') {
+      return res.status(400).json({ message: 'Cluster and section must be provided as text.' });
+    }
+
+    const normalizedCluster = cluster.trim();
+    const normalizedSection = section.trim();
+    if (normalizedCluster.length > 50 || normalizedSection.length > 50) {
+      return res.status(400).json({ message: 'Cluster and section must be 50 characters or fewer.' });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.user.id,
+      { $set: { cluster: normalizedCluster, section: normalizedSection } },
+      { new: true, runValidators: true, select: 'name email usn role branch sem cluster section' }
+    );
+
+    if (!user) return res.status(404).json({ message: 'User account not found.' });
+    return res.json({
+      message: 'Profile updated successfully.',
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        usn: user.usn,
+        role: user.role,
+        branch: user.branch,
+        sem: user.sem,
+        cluster: user.cluster,
+        section: user.section,
+      },
+    });
+  } catch (error) {
+    console.error('Profile update error:', error);
+    return res.status(500).json({ message: 'Unable to update profile.' });
   }
 });
 
