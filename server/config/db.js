@@ -1,48 +1,33 @@
-const mongoose = require('mongoose');
 
-let memoryServer = null;
+const mongoose = require('mongoose');
 
 const connectDB = async () => {
   const uri = process.env.MONGO_URI;
 
-  if (uri) {
-    try {
-      await mongoose.connect(uri, { serverSelectionTimeoutMS: 3000 });
-      console.log('MongoDB connected successfully!');
-      console.log('Database:', mongoose.connection.name);
-      return { mode: 'external', uri };
-    } catch (error) {
-      const allowMemoryFallback =
-        process.env.ALLOW_MEMORY_DB !== 'false' &&
-        (uri.includes('127.0.0.1') || uri.includes('localhost'));
-
-      if (!allowMemoryFallback) {
-        console.error('MongoDB connection failed:', error.message);
-        process.exit(1);
-      }
-      console.warn('Local MongoDB not reachable; attempting in-memory MongoDB fallback...');
-    }
+  if (!uri) {
+    throw new Error('MONGO_URI is missing. Check your server/.env file.');
   }
 
   try {
-    const { MongoMemoryServer } = require('mongodb-memory-server');
-    memoryServer = await MongoMemoryServer.create();
-    const memUri = memoryServer.getUri('uniserve');
-    await mongoose.connect(memUri);
-    console.log('Connected to in-memory MongoDB (development fallback):', memUri);
-    return { mode: 'memory', uri: memUri };
+    await mongoose.connect(uri, {
+      serverSelectionTimeoutMS: 5000
+    });
+
+    console.log('MongoDB connected successfully!');
+    console.log('Database:', mongoose.connection.name);
+
+    return {
+      mode: 'external',
+      uri
+    };
   } catch (error) {
     console.error('MongoDB connection failed:', error.message);
-    process.exit(1);
+    throw error;
   }
 };
 
 const disconnectDB = async () => {
   await mongoose.disconnect();
-  if (memoryServer) {
-    await memoryServer.stop();
-    memoryServer = null;
-  }
 };
 
 module.exports = connectDB;

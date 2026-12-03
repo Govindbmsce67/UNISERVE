@@ -34,7 +34,9 @@ const userSchema = new mongoose.Schema({
   usn: {
     type: String,
     uppercase: true,
-    sparse: true
+    trim: true,
+    sparse: true,
+    unique: true
   },
 
   branch: {
